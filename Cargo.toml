@@ -59,9 +59,9 @@ bzip2 = "=0.5.2"
 tar = "=0.4.46"
 # zip 9.1 (critical GHSA-m665-v7pm-7grj and the other pre-9 advisories): reading
 # only needs DEFLATE through flate2's zlib-rs, which flate2 below already uses.
-zip = { version = "=9.1.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "=9.8.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # MLX engine pack: CPython archive (ADR-0025); the version already in Cargo.lock.
-flate2 = "=1.1.10"
+flate2 = "=1.1.11"
 minijinja = { version = "3.0.1", features = ["serde", "json", "loop_controls", "preserve_order"] }
 minijinja-contrib = { version = "3.0.1", features = ["pycompat"] }
 indicatif = "0.18.6"
