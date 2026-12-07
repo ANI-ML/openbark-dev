@@ -408,10 +408,26 @@ fn on_this_device(mut hardware: Hardware) -> Hardware {
 fn probe_hardware() -> Hardware {
     let mut sys = sysinfo::System::new();
     sys.refresh_memory();
-    let devices = os_llm::devices();
+    probe(Profile::current().is_mobile(), sys.total_memory(), os_llm::devices)
+}
+
+/// The hardware, with `devices` asked for the note model's compute devices
+/// on a computer only.
+///
+/// Never on a phone: asking llama.cpp for its devices registers ggml's
+/// Metal backend, which compiles every Metal kernel from source. This runs
+/// in [`App::new`], before the app's first screen, and on the iOS simulator
+/// that compile took about 40 s. iOS ends an app that takes that long to
+/// launch (the launch watchdog), which App Review saw as a crash. A phone
+/// plans by its memory ([`os_models::platform::device_ram`]); the draft
+/// loads Metal itself, on a worker thread, when one is written.
+fn probe(mobile: bool, ram: u64, devices: impl FnOnce() -> Vec<os_llm::ComputeDevice>) -> Hardware {
+    if mobile {
+        return phone_hardware(ram);
+    }
+    let devices = devices();
     let gpu = policy::main_gpu(&devices).cloned();
     let layers = policy::gpu_layers(&devices, std::env::var(policy::GPU_LAYERS_ENV).ok().as_deref());
-    let ram = sys.total_memory();
     // Integrated graphics the note model doesn't use: the fit check counts
     // the computer's memory instead (ADR-0030).
     let on_gpu = gpu.as_ref().filter(|_| layers != Some(0));
@@ -443,6 +459,37 @@ fn probe_hardware() -> Hardware {
             std::env::var(policy::THREADS_ENV).ok().as_deref(),
         ),
         drafts_on: policy::drafts_on(&devices, layers),
+    }
+}
+
+/// A phone's hardware without asking llama.cpp ([`probe`]): its memory and
+/// processor. A phone build that drafts (`inference`) writes on Apple
+/// silicon through Metal, as llama.cpp's devices would have said, unless
+/// [`policy::GPU_LAYERS_ENV`] puts the note model on the processor.
+/// [`on_this_device`] writes the summary people see.
+fn phone_hardware(ram: u64) -> Hardware {
+    let layers = policy::gpu_layers(&[], std::env::var(policy::GPU_LAYERS_ENV).ok().as_deref());
+    let cpu_threads = std::thread::available_parallelism().map_or(0, |n| n.get());
+    let cpu_cores = sysinfo::System::physical_core_count();
+    Hardware {
+        gpu: None,
+        gpu_memory_bytes: None,
+        ram_bytes: ram,
+        summary: format!("{:.0} GB memory", ram as f64 / 1e9),
+        gpu_integrated: false,
+        llm_gpu_layers: layers,
+        cpu_cores,
+        cpu_threads,
+        llm_threads: policy::llm_threads(
+            cpu_cores,
+            cpu_threads,
+            std::env::var(policy::THREADS_ENV).ok().as_deref(),
+        ),
+        drafts_on: if cfg!(feature = "inference") && layers != Some(0) {
+            policy::DraftsOn::AppleSilicon
+        } else {
+            policy::DraftsOn::Processor
+        },
     }
 }
 
