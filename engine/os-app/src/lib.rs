@@ -1437,6 +1437,11 @@ impl App {
         if let Err(e) = os_engine::vault::init() {
             tracing::error!(error = %e, "encryption couldn't start; encounters will be saved unencrypted");
         }
+        // Timed: on a phone this runs before the first screen, inside iOS's
+        // launch time limit (the iOS check's launch test reads this line).
+        let started = std::time::Instant::now();
+        let hardware = probe_hardware();
+        tracing::info!(ms = started.elapsed().as_millis() as u64, "hardware probe");
         let app = Self {
             store,
             patients: PatientStore::for_sessions(&sessions_root),
@@ -1456,7 +1461,7 @@ impl App {
             visit_locks: Arc::new(Mutex::new(HashMap::new())),
             trash_work: Mutex::new(()),
             gate: Arc::new(Gate::default()),
-            hardware: probe_hardware(),
+            hardware,
             gpu_at_start: os_models::gpu_pack::loaded_at_start(),
             gpu_checked: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             undo: Mutex::new(HashMap::new()),
