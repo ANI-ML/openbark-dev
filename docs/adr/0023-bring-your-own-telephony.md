@@ -371,7 +371,7 @@ When this ships, three run-time rows are added. Their numbers are assigned then;
 | macOS (WKWebView) | Likely. wry implements WKWebView's media-capture delegate, and `Info.plist` already has the microphone text. A hardened, signed build also needs the `com.apple.security.device.audio-input` entitlement. Needs a real Mac to test, because CI runners can't place calls |
 | Linux (WebKitGTK) | **Desktop phone not offered.** WebKitGTK's `enable-webrtc` setting is off by default, wry doesn't set it, and the Ubuntu 24.04 and Debian packages appear to be built without WebRTC. One project found `RTCPeerConnection` missing even with the settings on. Sources: https://webkitgtk.org/reference/webkit2gtk/stable/property.Settings.enable-webrtc.html, https://github.com/tauri-apps/wry/issues/85. Linux clinics use web mode in Chrome or Firefox, which Twilio supports |
 | Web mode | Same phone page, in Chrome, Edge, Firefox or Safari on the same computer. `127.0.0.1` counts as a secure origin, so the microphone works |
-| iPhone | Not in this ADR. It would use Twilio's iOS SDK with CallKit and needs its own decision (ADR-0018) |
+| iPhone | **No calls on the iPhone (owner decision, 2026-12-06).** Twilio's Voice iOS SDK is a closed binary under Twilio's Terms of Service, which give no express right to redistribute it in this app and would make ANI.ML the Twilio customer for every clinic (docs/versions.md, "Twilio Voice iOS SDK"). The iPhone's Settings, Phone calls says calls are made from OpenBark on a computer. Revisit only with written permission from Twilio or counsel's advice |
 
 Twilio supports browsers and Electron, not WebViews. If Twilio declines to help with a WebView problem, web mode is the supported fallback on every platform.
 
@@ -427,7 +427,7 @@ The original questions follow for the record.
 | Twilio Studio flows created through the Studio API | Automatic and able to branch on call outcome. 1,000 executions a month free, then 0.0025 each. Harder for a clinic to read than two short Bins |
 | Media Streams to transcribe in real time | Needs a public WebSocket server to receive the audio. There is none, by design |
 | Emailing through the clinic's own mail server (SMTP) | Possible later. SendGrid was the owner's choice, and its REST API keeps the HTTP client in Rust with no SMTP stack. SMTP would be a separate row and decision |
-| Calling from the iPhone app | Needs Twilio's iOS SDK, CallKit and push notifications through Apple. Separate decision, after ADR-0018's first release |
+| Calling from the iPhone app | Needs Twilio's iOS SDK, CallKit and push notifications through Apple. Declined on 2026-12-06 for licence reasons (see the iPhone row above) |
 
 ## Implementation notes (2026-10-19, outgoing calls)
 
