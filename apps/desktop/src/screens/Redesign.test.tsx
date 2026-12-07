@@ -186,14 +186,22 @@ describe("Settings as sections (ADR-0027)", () => {
     expect(screen.queryByRole("combobox", { name: /^Spoken language/ })).toBeNull();
   });
 
-  it("is a list of rows on a phone; the iPhone leaves out phone calls", async () => {
+  it("is a list of rows on a phone; the iPhone's phone calls row points to the computer", async () => {
     phoneWidth(true);
     show(<SettingsScreen />, ctx({ status: status("ios") }));
     expect(screen.getByRole("button", { name: /Templates/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Models and storage/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Guides and videos/ })).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: "Write notes on this iPhone" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Phone calls/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Phone calls/ })).toBeTruthy();
+  });
+
+  it("explains on the iPhone that calls are made from a computer, with no Twilio form", () => {
+    phoneWidth(true);
+    show(<SettingsScreen section="phone" />, ctx({ status: status("ios") }));
+    expect(screen.getByText(/Calls are made from OpenBark on a computer/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Account SID/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull();
   });
 
   it("keeps phone calls for a narrow window on a computer", () => {

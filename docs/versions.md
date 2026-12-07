@@ -114,6 +114,28 @@ All versions are from registry.npmjs.org.
 | `react-native-sherpa-onnx` | **0.4.4**. A small community package; k2-fsa has no official React Native binding. |
 | `cactus-react-native` | **Archived**. Not an option, despite the master prompt suggesting it. |
 
+**iPhone outgoing calls (ADR-0023, owner scope of 2026-12-06): checked, not adopted.** The status is "licence awaiting owner decision". Nothing below is in the app, `project.yml` or any lockfile.
+
+| Item | Finding (checked live on 2026-12-06) | Source |
+|---|---|---|
+| Twilio Voice iOS SDK (`TwilioVoice`) | **7.1.0**, released 2026-12-03 and based on Chromium WebRTC 138. 7.0.0 came out on 2026-11-17 and 6.13.8 on 2026-10-14. Twilio supports version N-1 for 12 months after N's first GA release | GitHub releases API, `twilio/twilio-voice-ios`; https://www.twilio.com/docs/voice/sdks/ios/changelog |
+| Distribution | Swift Package Manager only from 7.1.0. `Package.swift` declares two binary targets: `TwilioVoice.xcframework.zip` (dynamic, SHA-256 `aefed136b4db8a7a525f72b1ed4bda6e09b6fd637ad1c11d06020f15f0ba63bd`, which matches a download made on 2026-12-06) and `TwilioVoice-static.xcframework.zip` (SHA-256 `6e8a4b88768525d4d7196589253671c7b9b291a75d4334483b6e3ce6cbf3c6cd`, which also needs `SystemConfiguration.framework`). CocoaPods stops at 7.0.0, because CocoaPods Trunk became read-only on 2026-12-02. The binary is closed source and has no source in the repository | https://github.com/twilio/twilio-voice-ios (README, `Package.swift`, release 7.1.0) |
+| Platforms | iOS 12.0 or later (`Package.swift` `.iOS(.v12)` and the framework's `MinimumOSVersion`), Xcode 14 or later. Slices: `ios-arm64` and `ios-arm64-simulator`. 7.0.0 removed the x86_64 simulator, so simulator builds must be arm64 | `Package.swift`; the xcframework's `Info.plist`; https://www.twilio.com/docs/voice/sdks/ios |
+| Size | arm64 dynamic: 3.9 MB compressed, 8.6 MB uncompressed. Static: 4.8 MB and 11.1 MB | Release notes for 7.1.0 |
+| **Licence** | **Proprietary.** The README says "Twilio Programmable Voice for iOS is distributed under TWILIO-TOS", and GitHub reports no licence. The docs say: "Use of this software is subject to the terms and conditions of the Twilio Terms of Service." The package has no LICENSE file, only `ACKNOWLEDGEMENTS.md`. The Terms of Service (last updated 2026-07-16) **grant no software licence and give no express right to redistribute the binary**. The nearest clause is 2.2(b): the customer will "not transfer, resell, lease, license, or otherwise make available the Services to third parties (except to make the Services available to your End Users)". Under 2.2(d) the customer is "solely responsible for all acts, omissions, and activities of your End Users". Under 6.2 the customer defends Twilio against claims arising from its Customer Services. Under 4.1 Twilio owns the Services. Twilio's separate SDK licence agreement, found only in a copy inside a Segment npm package, ties distribution to use "as a Twilio customer" and doesn't name the Voice iOS SDK | https://www.twilio.com/legal/tos; https://www.twilio.com/docs/voice/sdks/ios; https://cdn.jsdelivr.net/npm/@segment/analytics-signals@2.4.4/LICENSE |
+| Open-source parts inside the binary | reSIProcate (Vovida Software License 1.0), BoringSSL (OpenSSL and SSLeay licences, with their advertising clauses, plus ISC), WebRTC (BSD-3-Clause), as listed in `ACKNOWLEDGEMENTS.md` | The 7.1.0 xcframework zip |
+| Privacy manifest (`PrivacyInfo.xcprivacy`) | `NSPrivacyTracking` false. It collects `OtherDiagnosticData`, not linked and not for tracking, with purpose "Other". Required-reason APIs: file timestamp (C617.1) and system boot time (35F9.1) | The 7.1.0 xcframework |
+| Recording both sides locally | Possible. With a custom `TVOAudioDevice`, the app is the capturer: it writes microphone PCM with `TVOAudioDeviceWriteCaptureData`. It is also the renderer: it pulls the far end's PCM with `TVOAudioDeviceReadRenderData` before playing it. So both channels are in the app's hands and need no recording in Twilio's cloud. With CallKit, the app enables the device in `provider(_:didActivate:)` and disables it in `provider(_:didDeactivate:)` (7.0.0 notes) | `TVOAudioDevice.h` in the 7.1.0 framework; the changelog |
+
+Why not adopted yet:
+- Every other library in the app binary is open source. This would be the first proprietary, closed-source component.
+- Its terms bind a "customer". Shipping it in the App Store build would make ANI.ML that customer and could make each clinic ANI.ML's "End User" (2.2(d), 6.2). That would bring ANI.ML into the loop that ADR-0023 keeps it out of.
+- The repository's own bar for preloaded components is an express right to redistribute. The terms don't give one.
+- The owner, or counsel, decides between these options:
+  - **A:** accept TWILIO-TOS for the iPhone build. This needs written confirmation, from counsel or Twilio, of who the "customer" is when each clinic uses its own account. It also needs a line in NOTICE and the README that the iPhone app contains a proprietary Twilio component. The source stays Apache-2.0, because Swift Package Manager fetches the binary at build time.
+  - **B:** ask Twilio for an express licence to redistribute the SDK.
+  - **C:** stay fully open source by running the Apache-2.0 `@twilio/voice-sdk` (above) in a separate WKWebView, as the desktop does. Twilio doesn't support WebViews, CallKit integration would be weak and calls in the background fragile, so this is a fallback.
+
 ## 4. Models (M0 subset)
 
 All shas are the Hugging Face `main` commit on 2026-10-17. The full catalog is an M1 deliverable.

@@ -205,6 +205,7 @@
   "Callback note": "Note de rappel",
   "Caller ID": "Numéro affiché",
   "Calling…": "Appel en cours…",
+  "Calls are made from OpenBark on a computer, through your clinic's own Twilio account. Set it up there in Settings, Phone calls.": "Les appels se font depuis OpenBark sur un ordinateur, avec le compte Twilio de votre clinique. Configurez-les sur l'ordinateur dans Paramètres, Appels.",
   "Calls aren't recorded on this computer.": "Les appels ne sont pas enregistrés sur cet ordinateur.",
   "Calls work in web mode on Linux. Run `openbark serve`, then open OpenBark in Chrome or Firefox.": "Sous Linux, les appels fonctionnent en mode web. Lancez `openbark serve`, puis ouvrez OpenBark dans Chrome ou Firefox.",
   "Can't reach Twilio. Check this computer's internet connection.": "Impossible de joindre Twilio. Vérifiez la connexion internet de cet ordinateur.",
