@@ -756,6 +756,11 @@ fn housekeeping_racing_deletes_never_records_one_twice() {
         scope.spawn(|| {
             while !stop.load(Ordering::SeqCst) {
                 app.recover_deleted(Local::now());
+                // A short pause between passes: back to back, this thread
+                // took the trash lock again the moment it let go (Linux
+                // mutexes aren't fair), and the deletes below waited for
+                // hours (CI, 2026-12-07). Housekeeping runs hourly in the app.
+                std::thread::sleep(std::time::Duration::from_millis(2));
             }
         });
         for _ in 0..5 {
