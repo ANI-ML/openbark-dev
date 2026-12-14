@@ -1591,8 +1591,13 @@ pub fn run() {
     // The log file and panics in it (`<data>/OpenBark/logs`): release builds
     // have no console. Counts and timings only, never what was said.
     os_app::logs::init();
+    // Everything before the window is built counts against iOS's launch time
+    // limit (the watchdog ends an app that takes too long to show its first
+    // screen), so it is timed; the iOS check's launch test reads this line.
+    let started = std::time::Instant::now();
     let app: AppState =
         Arc::new(App::new(ModelStore::default_location(), os_engine::session::default_root()));
+    tracing::info!(ms = started.elapsed().as_millis() as u64, "engine ready");
     // Deleted visits (ADR-0022): recover what a crash left, remove what's due, then hourly.
     app.start_housekeeping();
     // Encrypted sync polls every 30 s once turned on (ADR-0017).

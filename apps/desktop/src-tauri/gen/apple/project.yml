@@ -72,6 +72,9 @@ targets:
         RUST_LOG: info
     settings:
       base:
+        # iPhone only (the app's screens, wording and memory tiers are the
+        # iPhone's). iPads still run it in iPhone compatibility mode.
+        TARGETED_DEVICE_FAMILY: "1"
         ENABLE_BITCODE: false
         ARCHS: [arm64]
         VALID_ARCHS: arm64 

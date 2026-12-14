@@ -756,6 +756,11 @@ fn housekeeping_racing_deletes_never_records_one_twice() {
         scope.spawn(|| {
             while !stop.load(Ordering::SeqCst) {
                 app.recover_deleted(Local::now());
+                // A short pause between passes: back to back, this thread
+                // took the trash lock again the moment it let go (Linux
+                // mutexes aren't fair), and the deletes below waited for
+                // hours (CI, 2026-12-07). Housekeeping runs hourly in the app.
+                std::thread::sleep(std::time::Duration::from_millis(2));
             }
         });
         for _ in 0..5 {
@@ -1537,6 +1542,54 @@ fn a_computer_keeps_every_model_and_its_defaults() {
     assert!(rows.iter().all(|r| r.phone_note.is_none()));
     let json = serde_json::to_value(&rows[0]).unwrap();
     assert!(json.get("phone_note").is_none(), "desktop rows are as before");
+}
+
+/// The 0.2.6 App Review rejection: on a phone, asking llama.cpp for its
+/// devices at start-up compiled every Metal kernel before the first screen
+/// (about 40 s on the iOS simulator), past iOS's launch watchdog. A phone
+/// never enumerates them; a computer does, once.
+#[test]
+fn a_phone_never_asks_llama_cpp_for_its_devices() {
+    let ram = 8_000_000_000;
+    let phone = probe(true, ram, || panic!("a phone must not enumerate llama.cpp's devices"));
+    assert_eq!(phone.ram_bytes, ram);
+    assert_eq!(phone.gpu, None);
+    assert_eq!(phone.gpu_memory_bytes, None);
+    assert!(!phone.gpu_integrated);
+    if std::env::var_os(policy::GPU_LAYERS_ENV).is_none() {
+        assert_eq!(phone.llm_gpu_layers, None);
+        let expected = if cfg!(feature = "inference") {
+            policy::DraftsOn::AppleSilicon
+        } else {
+            policy::DraftsOn::Processor
+        };
+        assert_eq!(phone.drafts_on, expected, "a phone that drafts writes on Apple silicon");
+    }
+
+    let asked = std::cell::Cell::new(0);
+    let computer = probe(false, ram, || {
+        asked.set(asked.get() + 1);
+        Vec::new()
+    });
+    assert_eq!(asked.get(), 1, "a computer asks once");
+    assert_eq!(computer.drafts_on, policy::DraftsOn::Processor, "no devices: the processor");
+}
+
+/// The same through the app: started as a phone, its status describes the
+/// phone from its memory alone (on this Linux runner llama.cpp sees no GPU,
+/// so a desktop probe would say the processor, never Apple silicon).
+#[test]
+fn an_app_started_as_a_phone_describes_it_without_llama_cpp() {
+    let tmp = tempfile::tempdir().unwrap();
+    let _phone = os_models::platform::override_for_tests(Profile::Ios, Some(7.6));
+    let app = app_in(tmp.path());
+    let status = app.status();
+    assert_eq!(status.hardware.gpu, None);
+    assert_eq!(status.hardware.gpu_memory_bytes, None);
+    assert_eq!(status.hardware.summary, "This iPhone, 8 GB memory");
+    if std::env::var_os(policy::GPU_LAYERS_ENV).is_none() && cfg!(feature = "inference") {
+        assert_eq!(status.hardware.drafts_on, policy::DraftsOn::AppleSilicon);
+    }
 }
 
 #[test]

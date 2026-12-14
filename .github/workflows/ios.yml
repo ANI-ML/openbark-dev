@@ -171,7 +171,16 @@ jobs:
             [ "$ggml" -eq 0 ] || { echo "::error::sherpa-onnx's framework carries a ggml"; exit 1; }
             [ "$ort" -le 1 ] || { echo "::error::more than one ONNX Runtime in sherpa-onnx"; exit 1; }
           fi
+      # Before the smoke test, so the Metal shader cache it fills can't make
+      # the first launch look faster than an App Store install's. Fresh iPhone
+      # and iPad simulators of the newest runtime, each launched twice; fails
+      # when the engine keeps iOS waiting before the first screen (iOS's
+      # launch watchdog), the app stops, or a crash report appears.
+      - name: Launch test (fresh iPhone and iPad, two launches each)
+        id: launch
+        run: bash scripts/ci/ios-launch.sh "${{ steps.build.outputs.app }}" target/ios-smoke/launch
       - name: WebView smoke test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           OPENBARK_SYNC_PREVIEW: "1"
         run: bash scripts/ci/ios-smoke.sh "${{ steps.build.outputs.app }}" target/ios-smoke
