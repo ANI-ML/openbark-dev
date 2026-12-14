@@ -95,7 +95,8 @@ for kind in iphone ipad; do
     xcrun simctl launch "$udid" "$bundle" > "$out/$tag-launch.txt" 2>&1 || true
     sleep "$settle_secs"
     alive=no
-    running "$udid" && alive=yes
+    pid="$(sed -n 's/.*: *\([0-9][0-9]*\)[[:space:]]*$/\1/p' "$out/$tag-launch.txt" | tail -1)"
+    running "$udid" "$pid" && alive=yes
     xcrun simctl io "$udid" screenshot "$out/$tag.png" >/dev/null 2>&1 || true
     # This launch's lines from the app's own log (counts and timings only).
     if [ -f "$applog" ]; then tail -n +"$((before + 1))" "$applog" > "$out/$tag-app.log"; else : > "$out/$tag-app.log"; fi
