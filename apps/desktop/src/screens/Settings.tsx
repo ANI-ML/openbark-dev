@@ -66,7 +66,7 @@ export function SettingsScreen({ section }: { section?: SettingsSection } = {}) 
   const ios = isIos(app.status);
   const hub = useHubAvailable();
   const sections = (Object.keys(TITLE) as SettingsSection[]).filter(
-    (s) => !(ios && s === "phone") && !(s === "deleted" && !app.can.notes) && !(s === "hub" && (ios || !hub)),
+    (s) => !(s === "deleted" && !app.can.notes) && !(s === "hub" && (ios || !hub)),
   );
   const title = (s: SettingsSection) => (ios && s === "pdf" ? t("Copying") : t(TITLE[s]));
 
@@ -225,7 +225,7 @@ function PhoneList({ title }: { title: (s: SettingsSection) => string }) {
         <ul className="inset-list">
           <Row icon={<Users size={20} />} label={title("you")} to={s("you")} />
           <Row icon={<Languages size={20} />} label={title("language")} to={s("language")} />
-          {!ios && <Row icon={<Phone size={20} />} label={title("phone")} to={s("phone")} />}
+          <Row icon={<Phone size={20} />} label={title("phone")} to={s("phone")} />
           <Row icon={<FileText size={20} />} label={title("pdf")} to={s("pdf")} />
           {app.can.notes && <Row icon={<Trash2 size={20} />} label={title("deleted")} to={s("deleted")} />}
         </ul>
@@ -504,7 +504,20 @@ function SectionBody({ section }: { section: SettingsSection }) {
       );
 
     case "phone":
-      return <PhoneSettings />;
+      // The iPhone app doesn't make calls: Twilio's iOS SDK can't be bundled
+      // under its terms (docs/versions.md, 2026-12-06). Point to the computer.
+      return ios ? (
+        <section className="group">
+          <h2>{t("Phone calls")}</h2>
+          <p className="small measure">
+            {t(
+              "Calls are made from OpenBark on a computer, through your clinic's own Twilio account. Set it up there in Settings, Phone calls.",
+            )}
+          </p>
+        </section>
+      ) : (
+        <PhoneSettings />
+      );
 
     case "pdf":
       return (
