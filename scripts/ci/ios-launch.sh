@@ -60,8 +60,20 @@ print(rt["identifier"], best["identifier"], rt["name"], best["name"], sep="\t")
 ' "$1"
 }
 
+# Whether the app is still up: its process (a simulator app is a process on
+# this Mac, and `simctl launch` printed its pid), else launchd in the
+# simulator, asked up to three times. One `launchctl list` on a freshly
+# booted iPad came back empty while the app was on screen (2026-12-14).
 running() {
-  xcrun simctl spawn "$1" launchctl list 2>/dev/null | grep -q "$bundle"
+  local udid="$1" pid="$2"
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    return 0
+  fi
+  for _ in 1 2 3; do
+    xcrun simctl spawn "$udid" launchctl list 2>/dev/null | grep -q "$bundle" && return 0
+    sleep 5
+  done
+  return 1
 }
 
 # The value of `ms=` on the last line of $1 that mentions $2.
