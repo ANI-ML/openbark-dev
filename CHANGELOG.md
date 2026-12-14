@@ -2,9 +2,18 @@
 
 All notable changes to OpenBark, newest first. Generated from `website/content/history.json` by `scripts/website-build.py`; edit that file, not this one. The same history is on the website's Version history page.
 
-## 0.2.6 (beta)
+## 0.2.7 (beta)
 
 ### Beta: Ready for clinics to try
+
+#### 2026-12-14: Faster iPhone start-up, and the speaker model downloads again
+
+The iPhone app opens straight away on newer iPhones, the speaker-voice model downloads again on new installs, and the iPhone's Settings explains that calls are made from a computer.
+
+- iPhone: the app no longer prepares the note-writing engine's graphics before the first screen, which could take long enough on newer iPhones for iOS to close the app. It's prepared the first time a note is drafted.
+- The speaker-voice model downloads again on new installs: its original download link changed, so OpenBark now fetches the same file from a link that can't change.
+- iPhone: Settings, Phone calls explains that calls are made from OpenBark on a computer, through your clinic's own Twilio account.
+- The iPhone app is now iPhone-only; iPads run it in iPhone mode.
 
 #### 2026-11-01: Set up OpenBark: models chosen for your computer, and why
 

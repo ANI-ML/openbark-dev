@@ -1,6 +1,6 @@
 {
   "_about": "Version history shown on history.html and written to CHANGELOG.md by scripts/website-build.py. Major changes only, newest first: a handful of items per milestone, each one a change a clinic would notice. Items marked 'testing' are built but not yet proven on real devices.",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "stage": "Beta",
   "next": [
     {"text": "OpenBark for iPhone on the App Store, after testing on real phones in clinics."},
@@ -15,6 +15,17 @@
       "name": "Beta",
       "tagline": "Ready for clinics to try",
       "entries": [
+        {
+          "date": "2026-12-14",
+          "title": "Faster iPhone start-up, and the speaker model downloads again",
+          "summary": "The iPhone app opens straight away on newer iPhones, the speaker-voice model downloads again on new installs, and the iPhone's Settings explains that calls are made from a computer.",
+          "items": [
+            {"text": "iPhone: the app no longer prepares the note-writing engine's graphics before the first screen, which could take long enough on newer iPhones for iOS to close the app. It's prepared the first time a note is drafted.", "status": "shipped"},
+            {"text": "The speaker-voice model downloads again on new installs: its original download link changed, so OpenBark now fetches the same file from a link that can't change.", "status": "shipped"},
+            {"text": "iPhone: Settings, Phone calls explains that calls are made from OpenBark on a computer, through your clinic's own Twilio account.", "status": "shipped"},
+            {"text": "The iPhone app is now iPhone-only; iPads run it in iPhone mode.", "status": "shipped"}
+          ]
+        },
         {
           "date": "2026-11-01",
           "title": "Set up OpenBark: models chosen for your computer, and why",
