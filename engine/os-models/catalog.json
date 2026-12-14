@@ -188,7 +188,7 @@
       "attribution": "WeSpeaker VoxCeleb ResNet34-LM by the WeNet community, CC-BY-4.0",
       "source": { "kind": "url" },
       "files": [
-        { "path": "wespeaker_en_voxceleb_resnet34_LM.onnx", "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx", "size": 26530550, "sha256": "e9848563da86f263117134dfd7ad63c92355b37de492b55e325400c9d9c39012" }
+        { "path": "wespeaker_en_voxceleb_resnet34_LM.onnx", "url": "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/0743f301363dec56491a490f6d6cbc9d67f9a3bf/wespeaker_en_voxceleb_resnet34_LM.onnx", "size": 26530550, "sha256": "e9848563da86f263117134dfd7ad63c92355b37de492b55e325400c9d9c39012" }
       ],
       "layout": { "type": "speaker_embedding", "model": "wespeaker_en_voxceleb_resnet34_LM.onnx" },
       "mobile": true
