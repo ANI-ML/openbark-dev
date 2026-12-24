@@ -94,6 +94,13 @@
 //!   secret travels only in this body and is never sent back),
 //!   `POST /api/phone/disconnect` `{by}`, `POST /api/phone/prefs` `{enabled,
 //!   record_calls, announcement, by}`, `POST /api/phone/check` `{by}`,
+//!   choosing the number (`account_sid`, `api_key_sid` and `api_key_secret`
+//!   only while connecting; left out, the saved account is used):
+//!   `POST /api/phone/numbers` `{account…, by}`, `POST /api/phone/verify`
+//!   `{account…, number, extension?, by}` (Twilio calls the number; the reply
+//!   has the code to type on it), `POST /api/phone/verify/check` `{account…,
+//!   number, by}`, `POST /api/phone/number` and `POST /api/phone/bin-updated`
+//!   `{number, by}`,
 //!   `POST /api/phone/prepare` `{patient_id?, number?, by}`, `GET /api/phone/pending`,
 //!   `POST /api/phone/token` (a one-hour Voice token for the phone page),
 //!   `GET /api/phone/live?number=&patient_id=&call_sid=&sample_rate=` (WebSocket:
@@ -115,10 +122,10 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{delete, get, post};
 use os_app::{
-    App, AppError, Approver, AudioBlock, CallBlock, CallEnd, CallRequest, CallStart, ClinicTerm,
-    ConnectRequest, ConsentMethod, ConsentOutcome, ConsentRule, DeleteRequest, Events, Patient, PdfRequest,
-    PhonePrefs, RecordingConsent, RecordingSource, RefineRequest, SaveTemplateRequest, ShareMode,
-    TemplateMode,
+    AccountRequest, App, AppError, Approver, AudioBlock, CallBlock, CallEnd, CallRequest, CallStart,
+    ClinicTerm, ConnectRequest, ConsentMethod, ConsentOutcome, ConsentRule, DeleteRequest, Events, Patient,
+    PdfRequest, PhonePrefs, RecordingConsent, RecordingSource, RefineRequest, SaveTemplateRequest, ShareMode,
+    TemplateMode, VerifyRequest,
 };
 use os_engine::Segment;
 use os_engine::template::{Scope, Template};
@@ -413,6 +420,11 @@ fn router(state: St, ui_dir: &std::path::Path, port: u16) -> Router {
         .route("/api/phone/disconnect", post(phone_disconnect))
         .route("/api/phone/prefs", post(phone_prefs))
         .route("/api/phone/check", post(phone_check))
+        .route("/api/phone/numbers", post(phone_numbers))
+        .route("/api/phone/verify", post(phone_verify))
+        .route("/api/phone/verify/check", post(phone_verify_check))
+        .route("/api/phone/number", post(phone_number))
+        .route("/api/phone/bin-updated", post(phone_bin_updated))
         .route("/api/phone/prepare", post(phone_prepare))
         .route("/api/phone/pending", get(phone_pending))
         .route("/api/phone/token", post(phone_token))
@@ -535,6 +547,64 @@ async fn phone_prefs(State(s): State<St>, Json(b): Json<PrefsBody>) -> Result<im
 
 async fn phone_check(State(s): State<St>, Json(b): Json<ByBody>) -> Result<impl IntoResponse, ApiError> {
     blocking(move || s.app().phone_check(b.by.as_deref())).await
+}
+
+/// No `Debug`: it may carry the API key secret.
+#[derive(Deserialize)]
+struct NumbersBody {
+    #[serde(flatten)]
+    account: AccountRequest,
+    #[serde(default)]
+    by: Option<String>,
+}
+
+async fn phone_numbers(
+    State(s): State<St>,
+    Json(b): Json<NumbersBody>,
+) -> Result<impl IntoResponse, ApiError> {
+    blocking(move || s.app().phone_numbers(b.account, b.by.as_deref())).await
+}
+
+/// No `Debug`, as above.
+#[derive(Deserialize)]
+struct VerifyBody {
+    #[serde(flatten)]
+    request: VerifyRequest,
+    #[serde(default)]
+    by: Option<String>,
+}
+
+async fn phone_verify(State(s): State<St>, Json(b): Json<VerifyBody>) -> Result<impl IntoResponse, ApiError> {
+    blocking(move || s.app().phone_verify_start(b.request, b.by.as_deref())).await
+}
+
+async fn phone_verify_check(
+    State(s): State<St>,
+    Json(b): Json<VerifyBody>,
+) -> Result<impl IntoResponse, ApiError> {
+    blocking(move || {
+        let verified = s.app().phone_verify_check(b.request, b.by.as_deref())?;
+        Ok(serde_json::json!({ "verified": verified }))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct NumberBody {
+    number: String,
+    #[serde(default)]
+    by: Option<String>,
+}
+
+async fn phone_number(State(s): State<St>, Json(b): Json<NumberBody>) -> Result<impl IntoResponse, ApiError> {
+    blocking(move || s.app().phone_change_number(&b.number, b.by.as_deref())).await
+}
+
+async fn phone_bin_updated(
+    State(s): State<St>,
+    Json(b): Json<NumberBody>,
+) -> Result<impl IntoResponse, ApiError> {
+    blocking(move || s.app().phone_bin_updated(&b.number, b.by.as_deref())).await
 }
 
 #[derive(Deserialize)]
@@ -2602,6 +2672,41 @@ mod tests {
         let (_, bin) =
             call(&router, "GET", "/api/phone/bin?caller_id=%2B1%20555%20555%200100", None, false).await;
         assert!(bin["text"].as_str().unwrap().contains(r#"callerId="+15555550100""#));
+
+        // Choosing the number: first with the account typed in the sheet, then
+        // with the one that's saved. Every route needs the header, and none
+        // sends the secret back.
+        let typed = serde_json::json!({ "account_sid": sid("AC", 1), "api_key_sid": sid("SK", 2), "api_key_secret": fake_key });
+        for path in ["numbers", "verify", "verify/check", "number", "bin-updated"] {
+            let uri = format!("/api/phone/{path}");
+            let body = serde_json::json!({ "number": "+15555550142" });
+            let (status, _) = call(&router, "POST", &uri, Some(body), false).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        }
+        for body in [typed, serde_json::json!({})] {
+            let (status, list) = call(&router, "POST", "/api/phone/numbers", Some(body), true).await;
+            assert_eq!(status, StatusCode::OK, "{list}");
+            assert_eq!(list[0]["phone_number"], "+15555550100");
+            assert_eq!(list[0]["kind"], "verified");
+            assert!(!list.to_string().contains(fake_key));
+        }
+        let own = serde_json::json!({ "number": "555 555 0142", "extension": "" });
+        let (status, body) = call(&router, "POST", "/api/phone/verify", Some(own.clone()), true).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["phone_number"], "+15555550142");
+        assert_eq!(body["code"], os_connect::mock::fake::VERIFY_CODE);
+        for verified in [false, false, true] {
+            let (_, body) = call(&router, "POST", "/api/phone/verify/check", Some(own.clone()), true).await;
+            assert_eq!(body["verified"], verified);
+        }
+        let new = serde_json::json!({ "number": "+15555550142" });
+        let (_, view) = call(&router, "POST", "/api/phone/number", Some(new.clone()), true).await;
+        assert_eq!(view["twilio"]["caller_id"], "+15555550100", "{view}");
+        assert_eq!(view["twilio"]["pending_caller_id"], "+15555550142");
+        let (_, view) = call(&router, "POST", "/api/phone/bin-updated", Some(new), true).await;
+        assert_eq!(view["twilio"]["caller_id"], "+15555550142");
+        assert_eq!(view["twilio"]["pending_caller_id"], serde_json::Value::Null);
+
         let (_, target) = call(
             &router,
             "POST",

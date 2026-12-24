@@ -8,7 +8,7 @@ export const CALL_ERRORS = {
     "Twilio didn't accept this key. Check the SID and secret, or make a new key in your Twilio console.",
   expired: "The phone's sign-in with Twilio ran out. Close this window and call again.",
   authorization: "Twilio didn't allow this call. In Settings > Phone calls, choose Check setup to see why.",
-  appNotFound: "Twilio couldn't find OpenBark's TwiML App. In Settings > Phone calls, choose Change, then Connect.",
+  appNotFound: "Twilio couldn't find OpenBark's TwiML App. In Settings > Phone calls, choose Change key or Bin, then Connect.",
   account: "Twilio refused the call: your account needs attention. Check billing in your Twilio console.",
   rateLimited: "Twilio is getting too many requests from this account. Wait a minute and try again.",
   noAudio:

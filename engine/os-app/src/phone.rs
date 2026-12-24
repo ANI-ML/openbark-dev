@@ -18,8 +18,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use chrono::Local;
-use os_connect::settings::{check_api_key_secret, normalise_phone};
-use os_connect::twilio::{AppChange, CallerIdOption};
+use os_connect::settings::{check_api_key_secret, check_extension, normalise_phone};
+use os_connect::twilio::{AppChange, CallerIdKind, CallerIdOption, Verification};
 use os_connect::{
     ConnectError, PhonePrefs, REMOVE_NOTE, Removed, Secret, SecretId, SecretStatus, TwilioClient,
     TwilioSettings,
@@ -47,7 +47,8 @@ pub struct PhoneView {
     /// The Linux desktop app can't make calls (no WebRTC in WebKitGTK); web
     /// mode can. The UI decides with this and its own transport.
     pub linux: bool,
-    /// The outgoing Bin's text for the saved caller ID, for **Show the Twilio text**.
+    /// The text the outgoing Bin should have: with the number still waiting
+    /// to be put there, if one is ([`TwilioView::pending_caller_id`]).
     pub outgoing_bin: Option<String>,
 }
 
@@ -60,9 +61,50 @@ pub struct TwilioView {
     pub api_key_sid: String,
     pub computer_name: String,
     pub identity: String,
+    /// The number calls show: the one the clinic last said is in its Bin.
     pub caller_id: Option<String>,
+    pub caller_id_kind: Option<CallerIdKind>,
+    /// A number chosen since, which calls don't show until the clinic updates
+    /// its Bin and says so ([`App::phone_bin_updated`]).
+    pub pending_caller_id: Option<String>,
+    pub pending_caller_id_kind: Option<CallerIdKind>,
     pub outgoing_bin_url: Option<String>,
     pub twiml_app_sid: Option<String>,
+}
+
+/// Which Twilio account to ask, while Connect is still being filled in.
+/// All empty: the account this computer is connected to. No `Debug`: it
+/// carries the secret.
+#[derive(Default, Deserialize)]
+pub struct AccountRequest {
+    #[serde(default)]
+    pub account_sid: String,
+    #[serde(default)]
+    pub api_key_sid: String,
+    /// Empty keeps the secret already saved for this same key.
+    #[serde(default)]
+    pub api_key_secret: String,
+}
+
+/// **Have Twilio call this number**: a verification call. No `Debug`, as above.
+#[derive(Deserialize)]
+pub struct VerifyRequest {
+    #[serde(flatten)]
+    pub account: AccountRequest,
+    pub number: String,
+    #[serde(default)]
+    pub extension: String,
+}
+
+/// What Twilio said to a verification request. No `Debug`: it holds the code.
+#[derive(Serialize)]
+pub struct VerifyStarted {
+    /// E.164, as Twilio will list it.
+    pub phone_number: String,
+    /// What to type on the phone. `None` when calls can already show this number.
+    pub code: Option<String>,
+    /// Set when no call was needed.
+    pub ready: Option<CallerIdKind>,
 }
 
 /// What **Connect** sends. No `Debug`: it carries the secret.
@@ -97,7 +139,8 @@ pub struct Disconnected {
 /// One line of **Check setup**.
 #[derive(Debug, Clone, Serialize)]
 pub struct SetupCheck {
-    /// "key", "caller_id", "twiml_app", "phone_on", "trial".
+    /// "key", "caller_id", "bin" (only while a new number waits),
+    /// "twiml_app", "phone_on", "trial".
     pub id: &'static str,
     /// `Some(true)` passed, `Some(false)` failed, `None` for a note.
     pub ok: Option<bool>,
@@ -305,7 +348,7 @@ impl App {
         let set_up = twilio.as_ref().is_some_and(|t| t.twiml_app_sid.is_some() && t.caller_id.is_some());
         let outgoing_bin = twilio
             .as_ref()
-            .and_then(|t| t.caller_id.as_deref())
+            .and_then(TwilioSettings::bin_number)
             .and_then(|c| os_connect::twiml::outgoing_bin(c).ok());
         Ok(PhoneView {
             connected,
@@ -317,6 +360,9 @@ impl App {
                 api_key_sid: t.api_key_sid,
                 computer_name: t.computer_name,
                 caller_id: t.caller_id,
+                caller_id_kind: t.caller_id_kind,
+                pending_caller_id_kind: t.pending_caller_id.as_ref().and_then(|p| p.kind),
+                pending_caller_id: t.pending_caller_id.map(|p| p.number),
                 outgoing_bin_url: t.outgoing_bin_url,
                 twiml_app_sid: t.twiml_app_sid,
             }),
@@ -333,9 +379,112 @@ impl App {
         Ok(os_connect::twiml::outgoing_bin(&normalise_phone(caller_id))?)
     }
 
+    /// The secret typed for `key`, or the one saved for the same key when
+    /// nothing was typed.
+    fn secret_for(&self, key: &str, typed: String, saved: Option<&TwilioSettings>) -> Result<Secret> {
+        if !typed.trim().is_empty() {
+            let secret = Secret::new(typed);
+            check_api_key_secret(&secret)?;
+            return Ok(secret);
+        }
+        let same_key = saved.is_some_and(|s| s.api_key_sid == key);
+        match self.connect.load_secret(SecretId::TwilioApiKeySecret)? {
+            Some((secret, _)) if same_key => Ok(secret),
+            _ => Err(AppError("Paste the API key secret.".into())),
+        }
+    }
+
+    /// A client for the account being connected, or for the connected one.
+    fn account_client(&self, req: AccountRequest) -> Result<TwilioClient> {
+        let (account, key) = (req.account_sid.trim(), req.api_key_sid.trim());
+        if account.is_empty() && key.is_empty() && req.api_key_secret.trim().is_empty() {
+            let creds = self.connect.twilio_credentials()?.ok_or_else(|| AppError(NOT_CONNECTED.into()))?;
+            return self.twilio_client(
+                &creds.settings.account_sid,
+                &creds.settings.api_key_sid,
+                creds.secret.clone(),
+            );
+        }
+        let saved = self.connect.load_twilio()?;
+        let secret = self.secret_for(key, req.api_key_secret, saved.as_ref())?;
+        self.twilio_client(account, key, secret)
+    }
+
+    /// **Find my numbers**: the account's numbers that can make calls and its
+    /// verified caller IDs (docs/network.md R9). Veterinarians only.
+    pub fn phone_numbers(&self, req: AccountRequest, by: Option<&str>) -> Result<Vec<CallerIdOption>> {
+        self.who(by, Need::Phone)?;
+        Ok(self.account_client(req)?.caller_ids()?)
+    }
+
+    /// **Have Twilio call this number**: Twilio phones the clinic's own number and
+    /// asks for the code this returns (docs/network.md R9). Nothing is saved.
+    /// Veterinarians only.
+    pub fn phone_verify_start(&self, req: VerifyRequest, by: Option<&str>) -> Result<VerifyStarted> {
+        self.who(by, Need::Phone)?;
+        let number = os_engine::patients::normalise_phone(&req.number)?;
+        let extension = check_extension(&req.extension)?;
+        let client = self.account_client(req.account)?;
+        Ok(match client.start_verification(&number, extension.as_deref())? {
+            Verification::Ready(o) => {
+                VerifyStarted { phone_number: o.phone_number, code: None, ready: Some(o.kind) }
+            }
+            Verification::Calling(c) => {
+                tracing::info!("asked Twilio for a verification call");
+                VerifyStarted { phone_number: c.phone_number, code: Some(c.code), ready: None }
+            }
+        })
+    }
+
+    /// Whether the number being verified is one of the account's verified
+    /// caller IDs yet: asked every few seconds while the code is on screen.
+    /// Veterinarians only.
+    pub fn phone_verify_check(&self, req: VerifyRequest, by: Option<&str>) -> Result<bool> {
+        self.who(by, Need::Phone)?;
+        let number = os_engine::patients::normalise_phone(&req.number)?;
+        Ok(self.account_client(req.account)?.is_verified(&number)?)
+    }
+
+    /// **Change number** on a connected computer, without the key. The number
+    /// is written in the clinic's Bin, which OpenBark can't read or change, so
+    /// it waits (and calls keep showing the old one) until
+    /// [`App::phone_bin_updated`]. The number already in the Bin drops a
+    /// waiting one, with no request. Veterinarians only.
+    pub fn phone_change_number(&self, number: &str, by: Option<&str>) -> Result<PhoneView> {
+        self.who(by, Need::Phone)?;
+        let creds = self.connect.twilio_credentials()?.ok_or_else(|| AppError(NOT_CONNECTED.into()))?;
+        let number = os_engine::patients::normalise_phone(number)?;
+        let mut settings = creds.settings.clone();
+        if settings.caller_id.as_deref() == Some(number.as_str()) {
+            settings.choose_caller_id(number, None);
+        } else {
+            let client =
+                self.twilio_client(&settings.account_sid, &settings.api_key_sid, creds.secret.clone())?;
+            let found = client.verify_caller_id(&number)?;
+            settings.choose_caller_id(found.phone_number, Some(found.kind));
+        }
+        self.connect.save_twilio(settings)?;
+        self.phone()
+    }
+
+    /// **I've updated the Bin in Twilio**: from now on `number`, the one that
+    /// was waiting, is what calls show. Veterinarians only.
+    pub fn phone_bin_updated(&self, number: &str, by: Option<&str>) -> Result<PhoneView> {
+        self.who(by, Need::Phone)?;
+        let mut settings = self.connect.load_twilio()?.ok_or_else(|| AppError(NOT_CONNECTED.into()))?;
+        if !settings.bin_updated(number) {
+            return Err(AppError(
+                "The number was changed again. Check the text for your Bin, then confirm.".into(),
+            ));
+        }
+        self.connect.save_twilio(settings)?;
+        self.phone()
+    }
+
     /// **Connect**: checks the key with Twilio, checks the caller ID, makes
     /// or updates the "OpenBark" TwiML App (docs/network.md R9), and only then
-    /// saves the secret (keychain) and the settings. Veterinarians only.
+    /// saves the secret (keychain) and the settings. Another number for the
+    /// same Bin waits, as in [`App::phone_change_number`]. Veterinarians only.
     pub fn phone_connect(&self, req: ConnectRequest, by: Option<&str>) -> Result<Connected> {
         self.who(by, Need::Phone)?;
         let saved = self.connect.load_twilio()?;
@@ -344,6 +493,8 @@ impl App {
             api_key_sid: req.api_key_sid,
             computer_name: req.computer_name,
             caller_id: Some(req.caller_id),
+            caller_id_kind: None,
+            pending_caller_id: None,
             outgoing_bin_url: Some(req.outgoing_bin_url),
             incoming_bin_url: None,
             twiml_app_sid: None,
@@ -356,19 +507,21 @@ impl App {
             settings.twiml_app_sid = old.twiml_app_sid.clone();
         }
         settings.validate()?;
-        let secret = if req.api_key_secret.trim().is_empty() {
-            let same_key = saved.as_ref().is_some_and(|s| s.api_key_sid == settings.api_key_sid);
-            match self.connect.load_secret(SecretId::TwilioApiKeySecret)? {
-                Some((secret, _)) if same_key => secret,
-                _ => return Err(AppError("Paste the API key secret.".into())),
-            }
-        } else {
-            let secret = Secret::new(req.api_key_secret);
-            check_api_key_secret(&secret)?;
-            secret
-        };
+        let secret = self.secret_for(&settings.api_key_sid, req.api_key_secret, saved.as_ref())?;
         let client = self.twilio_client(&settings.account_sid, &settings.api_key_sid, secret.clone())?;
         let setup = client.connect_outgoing(&mut settings)?;
+        settings.caller_id_kind = Some(setup.caller_id.kind);
+        // The same Bin still has the number it was made with.
+        if let Some(old) = saved.filter(|old| {
+            old.caller_id.is_some()
+                && old.outgoing_bin_url == settings.outgoing_bin_url
+                && old.caller_id != settings.caller_id
+        }) {
+            let chosen = setup.caller_id.phone_number.clone();
+            settings.caller_id = old.caller_id;
+            settings.caller_id_kind = old.caller_id_kind;
+            settings.choose_caller_id(chosen, Some(setup.caller_id.kind));
+        }
         self.connect.save_secret(SecretId::TwilioApiKeySecret, &secret)?;
         self.connect.save_twilio(settings)?;
         tracing::info!(change = ?setup.app_change, "Twilio connected");
@@ -417,10 +570,29 @@ impl App {
         if key_ok {
             let s = &creds.settings;
             let caller = match &s.caller_id {
-                Some(c) => client.verify_caller_id(c).map(|o| format!("Calls show {}.", o.phone_number)),
+                Some(c) => client.verify_caller_id(c),
                 None => Err(ConnectError::Invalid("Choose the number calls will come from.".into())),
             };
+            // Clinics that connected before the kind was kept get it now, for
+            // the guide to the name clients see.
+            if let Ok(found) = &caller
+                && s.caller_id_kind != Some(found.kind)
+            {
+                let mut settings = s.clone();
+                settings.caller_id_kind = Some(found.kind);
+                self.connect.save_twilio(settings)?;
+            }
+            let caller = caller.map(|o| format!("Twilio lets your calls show {}.", o.phone_number));
             out.push(line("caller_id", caller));
+            if s.pending_caller_id.is_some() {
+                out.push(SetupCheck {
+                    id: "bin",
+                    ok: Some(false),
+                    message:
+                        "Calls still show the old number. Update your Bin in Twilio, then confirm it here."
+                            .into(),
+                });
+            }
             let app = match (&s.twiml_app_sid, &s.outgoing_bin_url) {
                 (Some(sid), Some(bin)) => match client.fetch_app(sid) {
                     Ok(Some(app)) if app.voice_url.as_deref() == Some(bin.as_str()) => {

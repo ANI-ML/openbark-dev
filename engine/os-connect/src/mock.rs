@@ -169,6 +169,18 @@ pub mod fake {
     /// What the fake account holds.
     #[derive(Debug, Default)]
     pub struct State {
+        /// Numbers bought from Twilio that can make calls.
+        pub numbers: Vec<String>,
+        /// Verified caller IDs.
+        pub callers: Vec<String>,
+        /// Verification calls asked for: (number, extension).
+        pub verifications: Vec<(String, Option<String>)>,
+        /// A number being verified, and how many more times the list is read
+        /// before the code counts as typed.
+        pub verifying: Option<(String, usize)>,
+        /// Numbers whose verification Twilio refuses, as it might for a key
+        /// that may not ask (error 20003 on the request, while the key works).
+        pub refuse_verification: Vec<String>,
         /// TwiML Apps: (sid, friendly name, voice URL).
         pub apps: Vec<(String, String, String)>,
         /// The next request fails with (HTTP status, Twilio code, message).
@@ -176,6 +188,11 @@ pub mod fake {
         /// Calls ended through `POST /Calls/{sid}.json`.
         pub ended: Vec<String>,
     }
+
+    /// The code the fake reads out. It starts with 0 on purpose.
+    pub const VERIFY_CODE: &str = "042042";
+    /// The list is read this many times before a verified number shows.
+    const POLLS_TO_VERIFY: usize = 2;
 
     pub struct FakeTwilio {
         pub server: MockServer,
@@ -217,13 +234,16 @@ pub mod fake {
 
         /// The same on a chosen loopback address (the demo's fixed port).
         pub fn start_on(addr: &str, account: &str, key: &str, secret: &str, caller_ids: &[&str]) -> Self {
-            let state = Arc::new(Mutex::new(State::default()));
+            let state = Arc::new(Mutex::new(State {
+                callers: caller_ids.iter().map(|c| c.to_string()).collect(),
+                ..State::default()
+            }));
             let auth = format!(
                 "Basic {}",
                 base64::engine::general_purpose::STANDARD.encode(format!("{key}:{secret}"))
             );
             let prefix = format!("/2010-04-01/Accounts/{account}/");
-            let callers: Vec<String> = caller_ids.iter().map(|c| c.to_string()).collect();
+            let owner = account.to_string();
             let st = state.clone();
             let server = MockServer::start_on(addr, move |r: &Recorded| {
                 let mut s = st.lock().unwrap();
@@ -265,10 +285,43 @@ pub mod fake {
                     };
                 }
                 if rest == "IncomingPhoneNumbers.json" {
-                    return Reply::ok(r#"{"incoming_phone_numbers":[],"next_page_uri":null}"#.into());
+                    let list: Vec<_> = s
+                        .numbers
+                        .iter()
+                        .enumerate()
+                        .map(|(i, n)| {
+                            serde_json::json!({"sid": sid("PN", i as u64 + 101), "phone_number": n, "friendly_name": n, "voice_url": "", "voice_application_sid": "", "capabilities": {"voice": true}})
+                        })
+                        .collect();
+                    return Reply::ok(
+                        serde_json::json!({"incoming_phone_numbers": list, "next_page_uri": null})
+                            .to_string(),
+                    );
+                }
+                if post && rest == "OutgoingCallerIds.json" {
+                    let f = form(&r.body);
+                    let number = field(&f, "PhoneNumber").unwrap_or_default();
+                    if s.refuse_verification.contains(&number) {
+                        return err(401, 20003, "Permission Denied");
+                    }
+                    if s.callers.contains(&number) {
+                        return err(400, 21450, "Phone number already validated on your account");
+                    }
+                    s.verifications.push((number.clone(), field(&f, "Extension")));
+                    s.verifying = Some((number.clone(), POLLS_TO_VERIFY));
+                    let call = sid("CA", s.verifications.len() as u64);
+                    return Reply::ok(
+                        serde_json::json!({"account_sid": owner, "call_sid": call, "friendly_name": number, "phone_number": number, "validation_code": VERIFY_CODE}).to_string(),
+                    );
                 }
                 if rest == "OutgoingCallerIds.json" {
-                    let list: Vec<_> = callers
+                    match s.verifying.take() {
+                        Some((number, 0)) => s.callers.push(number),
+                        Some((number, left)) => s.verifying = Some((number, left - 1)),
+                        None => {}
+                    }
+                    let list: Vec<_> = s
+                        .callers
                         .iter()
                         .enumerate()
                         .map(|(i, c)| {

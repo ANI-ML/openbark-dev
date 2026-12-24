@@ -4,6 +4,8 @@ Status: **in progress**, with [ADR-0023](../adr/0023-bring-your-own-telephony.md
 
 Progress (2026-10-19, branch `feat/telephony`): outgoing calls are built and tested on Windows against a local fake Twilio account (steps 3 to 5, 7, 8, 10 for the owner's phone, 12 for Twilio, 13). Waiting on the owner's Twilio account: step 1 (the spike questions), step 2 (platforms), step 6 (phone-band accuracy), and every TRIAL and UPGRADED check. Incoming calls (step 9) and email (steps 11 and 12 for SendGrid) come later, as decided. The clinic guide is [docs/guide/phone-and-email.md](../guide/phone-and-email.md); the end-to-end test is `apps/desktop/e2e/phone-calls.mjs`.
 
+Progress (2026-12-24): setup is easier to find and the number is chosen rather than typed: **Set up calls** on Patients, **Find my numbers**, verifying the clinic's own number by a call from Twilio, a changed number that waits until the Bin is updated, and a guide to the name clients see ([ADR-0023, amendment of 2026-12-24](../adr/0023-bring-your-own-telephony.md)). Tested against the local fake Twilio only (`apps/desktop/e2e/phone-setup.mjs`, run by the Phone setup workflow). Calling stays in testing until a real call has worked. Added to the UPGRADED checks: a Standard key asking for a verification call (with an extension too), a call after the Bin's text was replaced, whether the clinic's own caller name shows on a call through Twilio, and the console links.
+
 ## Goal
 
 A clinic connects its own Twilio account and, if it wants, its own SendGrid account. From inside OpenBark it can then:

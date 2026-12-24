@@ -132,9 +132,16 @@ INDIRECT = [
     "The OpenBark TwiML App no longer uses your outgoing Bin. Choose Connect again to fix it.",
     "The phone's sign-in with Twilio ran out. Close this window and call again.",
     "Twilio didn't allow this call. In Settings > Phone calls, choose Check setup to see why.",
-    "Twilio couldn't find OpenBark's TwiML App. In Settings > Phone calls, choose Change, then Connect.",
+    "Twilio couldn't find OpenBark's TwiML App. In Settings > Phone calls, choose Change key or Bin, then Connect.",
     "Twilio is getting too many requests from this account. Wait a minute and try again.",
     "The line is busy.", "The call was declined.", "That number couldn't be reached. Check it and try again.",
+    # Choosing the number (ADR-0023, 2026-12-24): engine messages shown through t(error).
+    "Twilio didn't let this API key start the verification call. Verify the number in your Twilio console instead, under Phone Numbers > Verified Caller IDs, then choose Find my numbers.",
+    "Twilio can't call that number. Check it, with + and the country code.",
+    "Type the extension in digits only, up to 10.",
+    "The number was changed again. Check the text for your Bin, then confirm.",
+    "Calls still show the old number. Update your Bin in Twilio, then confirm it here.",
+    "Twilio blocked a call to this country. Turn it on in your Twilio console under Voice > Settings > Geo permissions.",
     "Read the announcement to the client first.", "The recording of this call was already deleted.",
     # Words and drug names (ADR-0031): Settings TITLE, VocabularySection KIND_LABEL,
     # and engine messages (os-engine vocab.rs, os-app vocabulary.rs) shown through t(error).

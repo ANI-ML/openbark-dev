@@ -189,8 +189,7 @@ main.on("pageerror", (e) => errors.push(`main: ${e.message}`));
 try {
   // ---- 1. Settings: connect the clinic's Twilio account ------------------------
   step("Settings > Phone calls: connect Twilio");
-  await main.goto(`${base}/`);
-  await main.getByRole("button", { name: "Settings" }).first().click();
+  await main.goto(`${base}/#/settings/phone`);
   const section = main.locator("section.phone-settings");
   await section.getByRole("button", { name: "Connect Twilio" }).click();
   const sheet = main.getByRole("dialog", { name: "Connect Twilio" });
@@ -199,19 +198,20 @@ try {
   await fill("API key SID", KEY);
   await fill("API key secret", "not-the-right-secret-000000");
   await fill("This computer's name", "Front desk");
+  // Choosing the number has its own test (phone-setup.mjs); here it's typed.
+  await sheet.getByRole("button", { name: "Type a number instead" }).click();
   await fill("Caller ID", "+1 555 555 0100");
-  await sheet.getByRole("button", { name: "Show the Twilio text" }).click();
   const binText = await sheet.locator("pre.phone-bin-text").textContent();
   check(binText.includes('callerId="+15555550100"') && binText.includes("{{#e164}}{{To}}{{/e164}}"), "the outgoing Bin's text, ready to paste");
   check(!binText.toLowerCase().includes("record"), "the Bin asks Twilio to record nothing");
   await fill("Outgoing Bin URL", BIN);
   await main.screenshot({ path: join(out, "connect-sheet.png") });
-  await sheet.getByRole("button", { name: "Connect" }).click();
+  await sheet.getByRole("button", { name: "Connect", exact: true }).click();
   const refusal = await sheet.getByRole("alert").textContent();
   check(refusal.includes("Twilio didn't accept this key"), `a wrong secret is refused in plain words: "${refusal}"`);
   check(!existsSync(join(demo, "connections", "connections.bin")), "nothing saved after a refusal");
   await fill("API key secret", SECRET);
-  await sheet.getByRole("button", { name: "Connect" }).click();
+  await sheet.getByRole("button", { name: "Connect", exact: true }).click();
   await section.getByText("Twilio · connected").waitFor();
   await sheet.waitFor({ state: "detached" });
   check(true, "connected to the fake Twilio account");
@@ -437,8 +437,8 @@ try {
   step("Settings at 360 px, dark, then Disconnect");
   await main.setViewportSize({ width: 360, height: 800 });
   await main.emulateMedia({ colorScheme: "dark" });
-  await main.goto(`${base}/`);
-  await main.getByRole("button", { name: "Settings" }).first().click();
+  await main.goto(`${base}/#/settings/phone`);
+  await main.reload();
   const s2 = main.locator("section.phone-settings");
   await s2.scrollIntoViewIfNeeded();
   await s2.screenshot({ path: join(out, "settings-connected-360-dark.png") });
