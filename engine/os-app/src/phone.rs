@@ -86,7 +86,7 @@ pub struct AccountRequest {
     pub api_key_secret: String,
 }
 
-/// **Call this number now**: a verification call. No `Debug`, as above.
+/// **Have Twilio call this number**: a verification call. No `Debug`, as above.
 #[derive(Deserialize)]
 pub struct VerifyRequest {
     #[serde(flatten)]
@@ -417,7 +417,7 @@ impl App {
         Ok(self.account_client(req)?.caller_ids()?)
     }
 
-    /// **Call this number now**: Twilio phones the clinic's own number and
+    /// **Have Twilio call this number**: Twilio phones the clinic's own number and
     /// asks for the code this returns (docs/network.md R9). Nothing is saved.
     /// Veterinarians only.
     pub fn phone_verify_start(&self, req: VerifyRequest, by: Option<&str>) -> Result<VerifyStarted> {

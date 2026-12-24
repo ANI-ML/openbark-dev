@@ -95,19 +95,22 @@ const shot = async (name, target = page, full = true) => {
   await page.waitForTimeout(700);
   await target.screenshot({ path: join(out, `${name}.png`), ...(target === page ? { fullPage: full } : {}) });
 };
-/** The same screen on a phone-sized window in the dark, with no sideways scroll and 44 px targets. */
-async function narrow(name, targets) {
-  await page.setViewportSize({ width: 360, height: 800 });
-  await page.emulateMedia({ colorScheme: "dark" });
-  await shot(`${name}-360-dark`);
+const PHONE_SIZE = { width: 360, height: 800 };
+const DESKTOP_SIZE = { width: 1280, height: 900 };
+async function resize(size, colorScheme) {
+  await page.setViewportSize(size);
+  await page.emulateMedia({ colorScheme });
+}
+async function fits(name) {
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   check(width <= 360, `${name}: no sideways scroll at 360 px (${width})`);
-  for (const [what, locator] of Object.entries(targets ?? {})) {
-    const box = await locator.boundingBox();
-    check(Boolean(box && box.height >= 44), `${name}: ${what} is at least 44 px tall (${box?.height})`);
-  }
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.emulateMedia({ colorScheme: "light" });
+}
+/** The same Settings page on a phone-sized window in the dark. (An open sheet closes: the two sizes have their own layouts.) */
+async function narrow(name) {
+  await resize(PHONE_SIZE, "dark");
+  await shot(`${name}-360-dark`);
+  await fits(name);
+  await resize(DESKTOP_SIZE, "light");
 }
 
 try {
@@ -156,8 +159,6 @@ try {
   check((await bin.textContent()).includes(`callerId="${CALLER}"`), "the Bin's text has the chosen number");
   await fill("Outgoing Bin URL", BIN);
   await shot("connect-sheet", sheet);
-  await own.scrollIntoViewIfNeeded();
-  await narrow("connect-sheet", { "a number": sheet.locator("label.phone-number").first(), "a Twilio link": sheet.locator("a.phone-link").first() });
   await sheet.getByRole("button", { name: "Connect", exact: true }).click();
   await section.getByText("Twilio · connected").waitFor();
   await sheet.waitFor({ state: "detached" });
@@ -189,7 +190,6 @@ try {
   check((await change.locator(".phone-code").textContent()) === "042 042", "the code to type is shown");
   await page.waitForTimeout(1500);
   await shot("verify-code", change);
-  await narrow("verify-code");
   await change.getByText("Chosen: +1 555 555 0142, Your verified number").waitFor({ timeout: 30000 });
   check(true, "it moves on by itself once Twilio lists the number");
   await change.getByRole("button", { name: "Use this number" }).click();
@@ -233,7 +233,35 @@ try {
   await shot("settings-name-guide");
   await narrow("settings-name-guide");
 
-  // ---- 5. Nothing private in the log, nothing sent elsewhere ----------------------
+  // ---- 5. The sheets on a phone-sized window --------------------------------------
+  step("Change number at 360 px, dark");
+  await resize(PHONE_SIZE, "dark");
+  await go("settings/phone");
+  await section.getByRole("button", { name: "Change number" }).click();
+  await change.getByRole("button", { name: "Find my numbers" }).click();
+  await change.locator("label.phone-number").first().waitFor();
+  await shot("change-number-360-dark", page, false);
+  await fits("change-number");
+  await change.getByRole("button", { name: "Use my clinic's own number" }).click();
+  for (const [what, locator] of Object.entries({
+    "a number": change.locator("label.phone-number").first(),
+    "a Twilio link": change.locator("a.phone-link").first(),
+    "Type a number instead": change.getByRole("button", { name: "Type a number instead" }),
+  })) {
+    const box = await locator.boundingBox();
+    check(Boolean(box && box.height >= 44), `${what} is at least 44 px tall (${box?.height})`);
+  }
+  await change.getByLabel(/^Your clinic's number/).fill("555 555 0143");
+  await change.getByRole("button", { name: "Have Twilio call this number" }).click();
+  await change.locator(".phone-code").waitFor();
+  await change.locator(".phone-code").scrollIntoViewIfNeeded();
+  await shot("verify-code-360-dark", page, false);
+  await fits("verify-code");
+  await change.locator(".phone-verify").getByRole("button", { name: "Cancel" }).click();
+  await change.getByText(/Twilio may still call that phone/).waitFor();
+  check(true, "Cancel stops the wait and says Twilio may still call");
+
+  // ---- 6. Nothing private in the log, nothing sent elsewhere ----------------------
   step("the log and the network");
   if (process.env.SERVER_LOG) {
     const log = readFileSync(process.env.SERVER_LOG, "utf8");
