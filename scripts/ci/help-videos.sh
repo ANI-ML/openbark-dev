@@ -5,12 +5,15 @@
 #
 #   help-videos.sh seed <folder>            one synthetic visit, transcribed and drafted
 #                                           (needs OPENBARK_MODELS_DIR and E2E_LLM)
-#   help-videos.sh record <theme> <group>.. make-template | templates | hub (hub and sync)
+#   help-videos.sh record <theme> <group>.. make-template | templates | hub (hub and sync) | phone
 #   help-videos.sh check                    Help and Watch how in the app (e2e/help-check.mjs)
 #
 # Each group gets fresh servers, on ports of its own, so nothing carries over.
 # Needs: target/release/openbark (built with OPENBARK_SYNC_PREVIEW=1) and
-# apps/desktop/dist. The hub group copies the visit from SEED_DIR.
+# apps/desktop/dist. The hub group copies the visit from SEED_DIR. The phone
+# group needs its own binary (os-cli built with `mock-twilio`), the fake Twilio
+# account (FAKE_TWILIO: os-connect's fake-twilio example), the UI built with
+# `pnpm build:e2e`, and OPENBARK_MODELS_DIR: none of them is ever shipped.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root="$PWD"
@@ -102,6 +105,34 @@ case "${1:?seed, record or check}" in
             curl -s "http://127.0.0.1:$((port + 1))/api/sync" > "$logs/$label-computer-sync.json" || true
           fi
           stop "$label" hub computer
+          ;;
+        phone)
+          # The two sides of a short made-up call, cut from the smoke consult:
+          # each keeps its own lines and is silent through the other's.
+          export CALL_DIR="$root/target/help-call"
+          mkdir -p "$CALL_DIR"
+          python3 -I - packages/eval/fixtures/audio/smoke "$CALL_DIR" <<'PY'
+import json, sys, wave
+src, out = sys.argv[1:]
+with wave.open(src + ".wav") as w:
+    params, rate, width = w.getparams(), w.getframerate(), w.getsampwidth() * w.getnchannels()
+    data = w.readframes(w.getnframes())
+sides = {"dvm": bytearray(), "client": bytearray()}
+for i, line in enumerate(json.load(open(src + ".ref.json", encoding="utf-8"))):
+    if i in (2, 3):  # the examination: not said on a phone
+        continue
+    said = data[int(line["start"] * rate) * width:int(line["end"] * rate) * width]
+    for who, side in sides.items():
+        side += (said if who == line["speaker"] else bytes(len(said))) + bytes(rate // 2 * width)
+for who, name in (("dvm", "clinic"), ("client", "client")):
+    with wave.open(f"{out}/{name}.wav", "wb") as w:
+        w.setparams(params)
+        w.writeframes(bytes(sides[who]))
+PY
+          start demo "$port" "Front desk computer" OPENBARK_MODELS_DIR="${OPENBARK_MODELS_DIR:?}" \
+            OPENBARK_TWILIO_API_BASE=http://127.0.0.1:4339
+          OPENBARK_URL="http://localhost:$port" video "$theme" phone || failed=1
+          stop "$label" demo
           ;;
         *) echo "unknown group $group"; exit 2 ;;
       esac

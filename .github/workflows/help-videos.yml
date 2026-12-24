@@ -22,9 +22,9 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "all; ui (type check, tests, build); encode (again, from raw_run); reencode (committed files at from_ref); check (play the committed files)"
+        description: "all (but phone); phone; ui (type check, tests, build); encode (again, from raw_run); reencode (committed files at from_ref); check (play the committed files)"
         type: choice
-        options: [all, ui, encode, reencode, check]
+        options: [all, phone, ui, encode, reencode, check]
         default: all
       groups:
         description: "What to record: make-template, templates, hub (the hub and sync videos)"
@@ -94,14 +94,7 @@ jobs:
       - name: List every topic, for the recording
         if: needs.plan.outputs.what == 'all'
         run: |
-          cd apps/desktop
-          node -e '
-            const { readFileSync, writeFileSync } = require("node:fs");
-            const list = JSON.parse(readFileSync("src/help/videos.json", "utf8"));
-            const ids = [...readFileSync("src/help/topics.ts", "utf8").matchAll(/^ {4}id: "([a-z-]+)"/gm)].map((m) => m[1]);
-            for (const id of ids) list[id] ??= { seconds: 60, light: 1, dark: 1 };
-            writeFileSync("src/help/videos.json", JSON.stringify(list));
-          '
+          node scripts/ci/help-list-all.mjs
       - run: pnpm --filter @openbark/desktop build
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -244,10 +237,81 @@ jobs:
             target/help-video-failed
             target/help-videos-logs
 
+  # The Phone calls topic: a binary that talks to a made-up Twilio account on
+  # the runner (os-connect's fake-twilio example) and a UI that takes a fake
+  # Voice SDK. Built here, used here, never in a build people get.
+  phone:
+    name: Record phone calls (${{ matrix.theme }}, made-up Twilio)
+    needs: plan
+    if: needs.plan.outputs.what == 'phone'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [light, dark]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: sudo apt-get update && sudo apt-get install -y libclang-dev cmake libasound2-dev
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: bin
+        with:
+          path: help-bin
+          key: help-videos-phone-bin-${{ hashFiles('Cargo.lock', 'engine/**', 'packages/templates/**', 'packages/dental/**', 'rust-toolchain.toml') }}
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.bin.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-help-videos-phone/${{ github.repository }}/${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-phone-setup/${{ github.repository }}/
+            cargo-linux/${{ github.repository }}/
+      - name: Build
+        if: steps.bin.outputs.cache-hit != 'true'
+        run: |
+          cargo build --release -p os-cli --features mock-twilio
+          cargo build --release -p os-connect --features mock --example fake-twilio
+          mkdir -p help-bin
+          cp target/release/openbark target/release/examples/fake-twilio help-bin/
+          find target/release -maxdepth 1 -name '*.so*' -exec cp -P {} help-bin/ \;
+      - run: mkdir -p target/release && cp -P help-bin/* target/release/
+      - name: Models
+        run: |
+          mkdir -p ~/models
+          export OPENBARK_MODELS_DIR=~/models
+          for id in silero-vad parakeet-tdt-0.6b-v3-int8 pyannote-segmentation-3.0 wespeaker-en-resnet34-lm gemma-4-e2b-it-q4_0; do
+            target/release/openbark models pull "$id"
+          done
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: UI (with the test hook the fake Voice SDK needs)
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          node scripts/ci/help-list-all.mjs
+          pnpm --filter @openbark/desktop build:e2e
+          (cd apps/desktop && npx playwright install --with-deps chromium)
+      - name: Record
+        env:
+          FAKE_TWILIO: ${{ github.workspace }}/target/release/fake-twilio
+        run: OPENBARK_MODELS_DIR=~/models bash scripts/ci/help-videos.sh record ${{ matrix.theme }} phone
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: help-raw-${{ matrix.theme }}
+          path: |
+            target/help-video-raw
+            target/help-video-failed
+            target/help-videos-logs
+
   encode:
     name: Make the small files
-    needs: [plan, record]
-    if: ${{ !cancelled() && ((needs.plan.outputs.what == 'all' && needs.record.result == 'success') || contains(fromJSON('["encode", "reencode"]'), needs.plan.outputs.what)) }}
+    needs: [plan, record, phone]
+    if: ${{ !cancelled() && (needs.record.result == 'success' || needs.phone.result == 'success' || contains(fromJSON('["encode", "reencode"]'), needs.plan.outputs.what)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:

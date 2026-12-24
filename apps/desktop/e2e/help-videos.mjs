@@ -115,6 +115,10 @@ function overlay(theme) {
       },
       true,
     );
+    // Over a frame (the phone's window) that page draws the pointer, not this one.
+    const away = () => (ptr.style.left = "-40px");
+    addEventListener("mouseover", (e) => e.target instanceof HTMLIFrameElement && away(), true);
+    document.documentElement.addEventListener("mouseleave", away);
     addEventListener("mousedown", () => ptr.classList.add("down"), true);
     addEventListener("mouseup", () => ptr.classList.remove("down"), true);
     window.__captionAt = (where, top) => {
@@ -241,8 +245,8 @@ async function openVisit(page, h, name) {
 const settingsRow = (page, label) => page.locator(".settings-nav-item, .settings-row", { hasText: label }).first();
 
 /**
- * What a topic needs on its fresh demo server before it's recorded. Returns
- * the team member using the app, if any.
+ * What a topic needs on its fresh demo server (and in its browser context)
+ * before it's recorded. Returns the team member using the app, if any.
  */
 const SETUP = {
   async templates() {
@@ -259,11 +263,137 @@ const SETUP = {
     const vet = await post({ name: "Dr Rivera", role: "dvm", pin: "2468" });
     return post({ name: "Sam Okafor", role: "rvt", pin: "1357", by: vet.id });
   },
+  async phone(ctx) {
+    const { spawn } = await import("node:child_process");
+    const { readFileSync } = await import("node:fs");
+    const fake = spawn(process.env.FAKE_TWILIO, ["4339", TWILIO.account, TWILIO.key, TWILIO.secret, TWILIO.caller, TWILIO.bought], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    process.on("exit", () => fake.kill());
+    await new Promise((ok, fail) => {
+      fake.stdout.once("data", ok);
+      fake.once("exit", (code) => fail(new Error(`fake Twilio exited (${code})`)));
+    });
+    const headers = { "content-type": "application/json", "X-OpenBark": "1" };
+    const res = await fetch(`${base}/api/patients`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Pepper", last_name: "Okonkwo", species: "canine" }),
+    });
+    if (!res.ok) throw new Error(`demo patient: ${res.status} ${await res.text()}`);
+    const patient = await res.json();
+    const details = await fetch(`${base}/api/patients/${encodeURIComponent(patient.id)}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Pepper", last_name: "Okonkwo", species: "canine", owner_phone: "+15555550142" }),
+    });
+    if (!details.ok) throw new Error(`demo owner's phone: ${details.status} ${await details.text()}`);
+    await ctx.addInitScript(fakePhone);
+    // The phone page is shown in a frame here, which it refuses everywhere else.
+    await ctx.route("**/phone.html", async (route) => {
+      const page = await route.fetch();
+      const kept = Object.fromEntries(Object.entries(page.headers()).filter(([k]) => !/content-security-policy|x-frame-options/i.test(k)));
+      await route.fulfill({ response: page, headers: kept });
+    });
+    await ctx.route("**/help-call/*.wav", (route) =>
+      route.fulfill({ contentType: "audio/wav", body: readFileSync(`${process.env.CALL_DIR}/${new URL(route.request().url()).pathname.split("/").pop()}`) }),
+    );
+    // Nothing in this recording may leave the computer.
+    await ctx.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (route) => route.abort());
+    return null;
+  },
 };
 
 /** Topics that need the second server, and the ones that need their own fresh demo. */
 const TWO_SERVERS = ["hub", "sync"];
-const OWN_DEMO = ["make-template", "templates"];
+const OWN_DEMO = ["make-template", "templates", "phone"];
+
+// The fake Twilio account of the phone topic. Made-up IDs, built from pieces
+// so no credential-shaped string sits in the source (as in e2e/phone-calls.mjs).
+const twilioId = (prefix, n) => `${prefix}${(0xfeed).toString(16).padStart(16, "0")}${n.toString(16).padStart(16, "0")}`;
+const TWILIO = {
+  account: twilioId("AC", 1),
+  key: twilioId("SK", 2),
+  secret: ["demo", "fake", "secret", "only", "0042"].join("-"),
+  caller: "+15555550100",
+  bought: "+12125550111",
+  bin: `https://handler.twilio.com/twiml/${twilioId("EH", 3)}`,
+};
+
+/**
+ * In the page, for the phone topic: the phone's pop-up opens as a window
+ * drawn over the app (a recording shows one page), and Twilio's Voice SDK is
+ * replaced by a fake that answers and plays the two sides of a made-up call
+ * (/help-call/clinic.wav and client.wav). Never anything of Twilio's own.
+ */
+function fakePhone() {
+  if (window.top === window) {
+    window.open = () => {
+      document.getElementById("__help_phone")?.remove();
+      const frame = document.createElement("iframe");
+      frame.id = "__help_phone";
+      frame.src = "/phone.html";
+      frame.allow = "microphone; autoplay";
+      frame.style.cssText =
+        "position:fixed;right:32px;top:40px;width:380px;height:600px;z-index:9000;border:1px solid #5B6471;border-radius:14px;background:Canvas;box-shadow:0 24px 64px -16px rgba(0,0,0,0.45)";
+      document.body.appendChild(frame);
+      return { focus() {}, opener: null };
+    };
+    return;
+  }
+  class Call {
+    constructor(device) {
+      this.device = device;
+      this.on_ = {};
+      this.parameters = { CallSid: "CA" + "feed".padStart(16, "0") + "7".padStart(16, "0") };
+      setTimeout(() => this.emit("ringing"), 300);
+      setTimeout(() => this.answer(), 1800);
+    }
+    on(e, f) {
+      (this.on_[e] ??= []).push(f);
+    }
+    emit(e, ...a) {
+      for (const f of this.on_[e] ?? []) f(...a);
+    }
+    async answer() {
+      const ctx = new AudioContext();
+      const load = async (u) => ctx.decodeAudioData(await (await fetch(u)).arrayBuffer());
+      const [clinic, client] = await Promise.all([load("/help-call/clinic.wav"), load("/help-call/client.wav")]);
+      this.emit("accept");
+      const at = ctx.currentTime + 1.5;
+      for (const { processor, remote } of this.device.processors) {
+        const source = ctx.createBufferSource();
+        source.buffer = remote ? client : clinic;
+        const out = ctx.createMediaStreamDestination();
+        source.connect(out);
+        source.start(at);
+        await processor.createProcessedStream(out.stream);
+      }
+      setTimeout(() => (window.__fakeAudioDone = true), (clinic.duration + 2) * 1000);
+    }
+    disconnect() {
+      if (this.done) return;
+      this.done = true;
+      this.emit("disconnect");
+    }
+    mute() {}
+    sendDigits() {}
+  }
+  window.__openbarkFakeVoice = {
+    Device: class {
+      constructor() {
+        this.processors = [];
+        this.audio = { addProcessor: async (processor, remote) => void this.processors.push({ processor, remote: Boolean(remote) }) };
+      }
+      on() {}
+      updateToken() {}
+      destroy() {}
+      async connect() {
+        return new Call(this);
+      }
+    },
+  };
+}
 
 const TOPICS = {
   async "getting-started"(page) {
@@ -912,6 +1042,112 @@ const TOPICS = {
     await caption("The transcript and the note came across, encrypted. The recording stays on the computer that made it.", 4600);
     await caption("Computers sync every 30 seconds while OpenBark is open and they're on the clinic network.", 3800);
   },
+
+  // Needs a demo server built with `mock-twilio` and the fake Twilio account
+  // from engine/os-connect (FAKE_TWILIO, started below), and a UI built with
+  // `pnpm build:e2e`: only ever in the recording job. The IDs, numbers and
+  // voices are made up, and nothing reaches Twilio.
+  async phone(page) {
+    const { caption, clear, captionAt, center, point, click, type } = helpers(page);
+    const section = page.locator("section.phone-settings");
+    await page.goto(`${base}/#/settings/phone`);
+    const connect = section.getByRole("button", { name: "Connect Twilio" });
+    await connect.waitFor();
+    await caption("Calling is still in testing. Try it on your own phones before you call clients.", 3600);
+    await caption("Call clients through your clinic's own Twilio account. Your clinic pays Twilio directly.", 3600);
+    await clear();
+    await click(connect);
+    const sheet = page.getByRole("dialog", { name: "Connect Twilio" });
+    await sheet.waitFor();
+    await page.waitForTimeout(500);
+    const field = (label) => sheet.getByLabel(new RegExp(`^${label}`));
+    await center(field("Account SID"));
+    await caption("In Twilio's console, make a Standard API key for this computer. Then paste the details here.", 3600);
+    await clear();
+    await type(field("Account SID"), TWILIO.account);
+    await type(field("API key SID"), TWILIO.key);
+    await type(field("API key secret"), TWILIO.secret);
+    await type(field("This computer's name"), "front-desk");
+    const find = sheet.getByRole("button", { name: "Find my numbers" });
+    await point(find);
+    await caption("Find my numbers lists the numbers your account can show.", 2400);
+    await clear();
+    await click(find);
+    const own = sheet.getByRole("radio", { name: /0100 Your verified number$/ });
+    await own.waitFor();
+    await center(own);
+    await click(own);
+    await caption("Choose the one clients see. It can be your clinic's own number, once Twilio has checked it.", 3800);
+    await clear();
+    const bin = sheet.locator("pre.phone-bin-text");
+    await bin.waitFor();
+    await center(bin);
+    await point(bin);
+    await caption("Copy this text. In Twilio's console, make a TwiML Bin, paste the text into it and save.", 4000);
+    await clear();
+    const url = field("Outgoing Bin URL");
+    await center(url);
+    await type(url, TWILIO.bin);
+    await caption("Paste the Bin's URL here, then choose Connect.", 2200);
+    await clear();
+    await click(sheet.getByRole("button", { name: "Connect", exact: true }));
+    await sheet.waitFor({ state: "detached" });
+    const on = section.getByLabel("Turn on the phone on this computer");
+    await on.waitFor();
+    await page.locator(".ob-toast").waitFor({ state: "detached" });
+    await center(on);
+    await point(on);
+    await caption("Turn on the phone on this computer.", 1800);
+    await clear();
+    await click(on);
+    await page.locator(".ob-toast").waitFor();
+    await page.locator(".ob-toast").waitFor({ state: "detached" });
+
+    // A call, in the phone's own window.
+    await click(page.locator('.nav-item[data-nav="patients"]'));
+    await click(page.locator(".patient-row").first());
+    const call = page.getByRole("button", { name: "Call", exact: true });
+    await call.waitFor();
+    await point(call);
+    await caption("To call a client, choose Call on their pet's page.", 2600);
+    await clear();
+    await click(call);
+    const phone = page.frameLocator("#__help_phone");
+    const dial = phone.getByRole("button", { name: "Call", exact: true });
+    await dial.waitFor({ timeout: 20000 });
+    await point(dial);
+    await caption("The phone opens in its own window. Check the number, and call.", 2800);
+    await clear();
+    await click(dial);
+    const read = phone.getByRole("button", { name: "I've read it" });
+    await read.waitFor({ timeout: 20000 });
+    await point(read);
+    await caption("When the client answers, read the announcement aloud, then choose I've read it.", 3800);
+    await clear();
+    await click(read);
+    const yes = phone.getByRole("button", { name: "Yes, keep recording" });
+    await yes.waitFor();
+    await point(yes);
+    await caption("Did they agree? If not, the recording so far is deleted and the call goes on.", 3800);
+    await clear();
+    await click(yes);
+    await caption("The recording is made and kept on this computer. OpenBark never asks Twilio to record.", 4200);
+    await clear();
+    // Until the made-up call has been heard to its end.
+    await phone.locator("body").evaluate(
+      () =>
+        new Promise((ok) => {
+          const id = setInterval(() => window.__fakeAudioDone && (clearInterval(id), ok()), 200);
+        }),
+    );
+    await click(phone.getByRole("button", { name: "Hang up" }));
+    await page.locator(".review-meta").first().waitFor({ timeout: 120000 });
+    await page.evaluate(() => document.getElementById("__help_phone")?.remove());
+    await page.waitForTimeout(800);
+    await captionAt("bottom");
+    await caption("Hang up, and the call becomes a visit, transcribed on this computer.", 3600);
+    await caption("OpenBark writes a Phone call note for you to check and sign.", 3200);
+  },
 };
 
 // The topics of the seeded demo by default; the others are named, each with its own servers.
@@ -984,6 +1220,7 @@ for (const id of wanted) {
     permissions: ["microphone", "clipboard-read", "clipboard-write"],
     acceptDownloads: true,
   });
+  const member = SETUP[id] ? await SETUP[id](ctx) : null;
   // The demo server takes its throwaway key from OPENBARK_DATA_KEY, because
   // its own keychain entry would be this computer's real key. Show the
   // Encryption card as an installed app shows it (key in the keychain).
@@ -996,7 +1233,6 @@ for (const id of wanted) {
   const leaks = new Set();
   await ctx.exposeBinding("__helpLeak", (_source, text) => leaks.add(text));
   const fresh = id === "getting-started";
-  const member = SETUP[id] ? await SETUP[id]() : null;
   await ctx.addInitScript(
     ({ seed, fresh, theme, member }) => {
       try {

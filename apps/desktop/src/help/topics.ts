@@ -171,6 +171,23 @@ export const HELP_TOPICS = [
       "Devices sync every 30 seconds while OpenBark is open and they're on the clinic network. Remove a device from Settings, Encrypted sync, Devices.",
     ],
   },
+  {
+    id: "phone",
+    title: "Phone calls",
+    summary: "Connect your clinic's own Twilio account, choose the number clients see, and turn a call into a visit.",
+    notice: "Calling is still in testing. Try it on your own phones before you call clients.",
+    steps: [
+      "You need your clinic's own Twilio account, upgraded, and about 15 minutes. A trial account can't connect calls. Your clinic pays Twilio directly.",
+      "In Settings, Phone calls, choose Connect Twilio. In Twilio's console, make a Standard API key for this computer, then paste the Account SID, the API key SID and its secret into OpenBark.",
+      "Choose Find my numbers and pick the number clients see. Or choose Use my clinic's own number: Twilio calls it, and you type the code OpenBark shows on that phone.",
+      "In Twilio's console, make a TwiML Bin named OpenBark outgoing, paste in the text OpenBark shows and save it. Copy the Bin's URL into Outgoing Bin URL, then choose Connect.",
+      "Turn on the phone on this computer, and call your own mobile to try it.",
+      "To call a client, choose Call on their pet's page, or Call a number on Patients. The phone opens in its own window.",
+      "When the client answers, read the announcement aloud and choose I've read it, then say whether they agreed. If they decline, the recording so far is deleted and the call goes on.",
+      "Hang up, and a recorded call becomes a visit. It's transcribed on this computer, with a Phone call note to check and sign.",
+      "OpenBark makes calls but doesn't take them yet, and only on a computer, not on an iPhone.",
+    ],
+  },
 ] as const satisfies readonly HelpTopic[];
 
 export type HelpTopicId = (typeof HELP_TOPICS)[number]["id"];
