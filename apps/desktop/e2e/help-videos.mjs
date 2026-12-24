@@ -304,6 +304,13 @@ const SETUP = {
   },
 };
 
+// The Recovery Kit's words are drawn at random from a list of 2048. A few of
+// them have no place in a clinic's video, so such a kit is drawn again: this
+// script then ends with code 3 (scripts/ci/help-videos.sh).
+const HARSH =
+  /\b(abuse|attack|blood|bomb|bullet|crime|cruel|danger|dead|death|devil|die|evil|fatal|ghost|gun|hurt|kill|knife|pain|pistol|poison|poverty|prison|punch|rifle|sad|shoot|sick|slave|suffer|swear|trap|ugly|victim|war|weapon|wreck)\b/i;
+const ANOTHER_KIT = "a Recovery Kit with a word to leave out of a video";
+
 /** Topics that need the second server, and the ones that need their own fresh demo. */
 const TWO_SERVERS = ["hub", "sync"];
 const OWN_DEMO = ["make-template", "templates", "phone"];
@@ -900,6 +907,7 @@ const TOPICS = {
     const words = page.locator(".kit-words li");
     await words.first().waitFor({ timeout: 30000 });
     await page.waitForTimeout(500);
+    if (HARSH.test((await words.allInnerTexts()).join(" "))) throw new Error(ANOTHER_KIT);
     await point(words.first());
     await caption("Keep these 24 words, your Recovery Kit: printed, or in the clinic's password manager.", 4200);
     await clear();
@@ -1260,6 +1268,13 @@ for (const id of wanted) {
     errors.push(String(e).split("\n")[0]);
   }
   errors.push(...reel.problems);
+  // Nothing to keep or look at: start again with fresh servers.
+  if (errors.some((e) => e.includes(ANOTHER_KIT))) {
+    await ctx.close();
+    await browser.close();
+    console.log(`${id}: ${ANOTHER_KIT}`);
+    process.exit(3);
+  }
   const video = page.video();
   // What was on screen when a topic stopped, beside its recording.
   if (errors.length) {

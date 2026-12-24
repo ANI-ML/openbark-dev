@@ -95,16 +95,24 @@ case "${1:?seed, record or check}" in
           stop "$label" demo
           ;;
         hub)
-          mkdir -p "$demo/hub"
-          cp -r "${SEED_DIR:?}/visits" "$SEED_DIR/key" "$demo/hub/"
-          start hub "$port" "Front desk computer"
-          start computer "$((port + 1))" "Exam room computer"
-          if ! OPENBARK_URL="http://localhost:$port" OPENBARK_SYNC_URL="http://localhost:$((port + 1))" video "$theme" hub sync; then
-            failed=1
-            curl -s "http://127.0.0.1:$port/api/clinic-hub" > "$logs/$label-hub-status.json" || true
-            curl -s "http://127.0.0.1:$((port + 1))/api/sync" > "$logs/$label-computer-sync.json" || true
-          fi
-          stop "$label" hub computer
+          # The Recovery Kit's words are random. A kit with a word nobody wants
+          # in a clinic's video (exit code 3) is recorded again, from the start.
+          for attempt in 1 2 3 4; do
+            mkdir -p "$demo/hub"
+            cp -r "${SEED_DIR:?}/visits" "$SEED_DIR/key" "$demo/hub/"
+            start hub "$port" "Front desk computer"
+            start computer "$((port + 1))" "Exam room computer"
+            code=0
+            OPENBARK_URL="http://localhost:$port" OPENBARK_SYNC_URL="http://localhost:$((port + 1))" video "$theme" hub sync || code=$?
+            if [ "$code" != 0 ]; then
+              curl -s "http://127.0.0.1:$port/api/clinic-hub" > "$logs/$label-hub-status.json" || true
+              curl -s "http://127.0.0.1:$((port + 1))/api/sync" > "$logs/$label-computer-sync.json" || true
+            fi
+            stop "$label" hub computer
+            [ "$code" = 3 ] || break
+            echo "attempt $attempt: another Recovery Kit"
+          done
+          [ "$code" = 0 ] || failed=1
           ;;
         phone)
           # The two sides of a short made-up call, cut from the smoke consult:
@@ -129,8 +137,10 @@ for who, name in (("dvm", "clinic"), ("client", "client")):
         w.setparams(params)
         w.writeframes(bytes(sides[who]))
 PY
-          start demo "$port" "Front desk computer" OPENBARK_MODELS_DIR="${OPENBARK_MODELS_DIR:?}" \
-            OPENBARK_TWILIO_API_BASE=http://127.0.0.1:4339
+          # Through a link, so the server never shows where the models really are.
+          mkdir -p "$demo/demo"
+          ln -s "${OPENBARK_MODELS_DIR:?}" "$demo/demo/models"
+          start demo "$port" "Front desk computer" OPENBARK_TWILIO_API_BASE=http://127.0.0.1:4339
           OPENBARK_URL="http://localhost:$port" video "$theme" phone || failed=1
           stop "$label" demo
           ;;
