@@ -63,6 +63,7 @@ pub mod update;
 mod vocabulary;
 pub use clinic_hub::{hub_dir, hub_inspect};
 pub use mic::{MicLevel, MicTestStarted};
+pub use os_connect::twilio::CallerIdOption;
 pub use os_connect::{ConnectStore, PhonePrefs};
 pub use os_engine::live::CallBlock;
 pub use os_engine::mic_health::{MicHealth, MicQuality, MicState};
@@ -71,8 +72,9 @@ pub use os_engine::session::{CallDirection, CallInfo, ConsentOutcome};
 pub use os_engine::session::{Consent as RecordingConsent, ConsentMethod, ConsentRule};
 pub use os_engine::vocab::ClinicTerm;
 pub use phone::{
-    CALL_SAMPLE_RATES, CallEnd, CallRequest, CallStart, CallTarget, ConnectRequest, Connected, Disconnected,
-    PhoneToken, PhoneView, SetupCheck, TwilioView, check_call_sample_rate,
+    AccountRequest, CALL_SAMPLE_RATES, CallEnd, CallRequest, CallStart, CallTarget, ConnectRequest,
+    Connected, Disconnected, PhoneToken, PhoneView, SetupCheck, TwilioView, VerifyRequest, VerifyStarted,
+    check_call_sample_rate,
 };
 pub use speed::SpeedCheck;
 pub use update::UpdateView;

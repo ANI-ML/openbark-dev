@@ -15,11 +15,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use os_app::{
-    App, AppError, Approver, CallBlock, CallEnd, CallRequest, CallStart, CallTarget, ClinicTerm,
-    ConnectRequest, Connected, ConsentOutcome, Disconnected, Events, Patient, PdfRequest, PhonePrefs,
-    PhoneToken, PhoneView, ProfileSummary, RecordingConsent, RecordingSource, RefineRequest, ResetView,
-    SaveTemplateRequest, SetupCheck, ShareMode, TeamSettingsView, TemplateMode, TemplateSummary,
-    TemplateView, VocabularyView,
+    AccountRequest, App, AppError, Approver, CallBlock, CallEnd, CallRequest, CallStart, CallTarget,
+    CallerIdOption, ClinicTerm, ConnectRequest, Connected, ConsentOutcome, Disconnected, Events, Patient,
+    PdfRequest, PhonePrefs, PhoneToken, PhoneView, ProfileSummary, RecordingConsent, RecordingSource,
+    RefineRequest, ResetView, SaveTemplateRequest, SetupCheck, ShareMode, TeamSettingsView, TemplateMode,
+    TemplateSummary, TemplateView, VerifyRequest, VerifyStarted, VocabularyView,
 };
 use os_engine::Segment;
 use os_engine::template::{Scope, Standard, Template};
@@ -332,6 +332,60 @@ async fn phone_set_prefs(
 async fn phone_check(app: State<'_, AppState>, by: Option<String>) -> Result<Vec<SetupCheck>, String> {
     let app = app.inner().clone();
     work(move || app.phone_check(by.as_deref())).await
+}
+
+/// **Find my numbers**. No `Debug` on this request or the next two: they may
+/// carry the API key secret, as in [`phone_connect`].
+#[tauri::command]
+async fn phone_numbers(
+    app: State<'_, AppState>,
+    account: AccountRequest,
+    by: Option<String>,
+) -> Result<Vec<CallerIdOption>, String> {
+    let app = app.inner().clone();
+    work(move || app.phone_numbers(account, by.as_deref())).await
+}
+
+/// Twilio calls the clinic's own number; the reply has the code to type on it.
+#[tauri::command]
+async fn phone_verify(
+    app: State<'_, AppState>,
+    request: VerifyRequest,
+    by: Option<String>,
+) -> Result<VerifyStarted, String> {
+    let app = app.inner().clone();
+    work(move || app.phone_verify_start(request, by.as_deref())).await
+}
+
+/// Whether that number is verified yet.
+#[tauri::command]
+async fn phone_verify_check(
+    app: State<'_, AppState>,
+    request: VerifyRequest,
+    by: Option<String>,
+) -> Result<bool, String> {
+    let app = app.inner().clone();
+    work(move || app.phone_verify_check(request, by.as_deref())).await
+}
+
+#[tauri::command]
+async fn phone_change_number(
+    app: State<'_, AppState>,
+    number: String,
+    by: Option<String>,
+) -> Result<PhoneView, String> {
+    let app = app.inner().clone();
+    work(move || app.phone_change_number(&number, by.as_deref())).await
+}
+
+#[tauri::command]
+async fn phone_bin_updated(
+    app: State<'_, AppState>,
+    number: String,
+    by: Option<String>,
+) -> Result<PhoneView, String> {
+    let app = app.inner().clone();
+    work(move || app.phone_bin_updated(&number, by.as_deref())).await
 }
 
 /// **Call** in the main window: remembers who to call, then opens (or
@@ -1301,7 +1355,8 @@ fn set_speech_language(language: String) {
 }
 
 /// A web page in the default browser: NVIDIA's licence, a Hugging Face
-/// model's page or its token page. The WebView names the page and
+/// model's page or its token page, or one of the Twilio pages the phone setup
+/// points to. The WebView names the page and
 /// os_app::links builds the address, so the main window needs no opener
 /// permission of its own (capabilities/default.json).
 #[tauri::command]
@@ -1725,6 +1780,11 @@ pub fn run() {
         phone_disconnect,
         phone_set_prefs,
         phone_check,
+        phone_numbers,
+        phone_verify,
+        phone_verify_check,
+        phone_change_number,
+        phone_bin_updated,
         phone_open,
         phone_pending,
         phone_token,
@@ -1820,7 +1880,19 @@ mod tests {
             assert!(command_allowed("phone", c), "{c}");
             assert!(!command_allowed("main", c), "{c} from the main window");
         }
-        for c in ["open_session", "list_patients", "phone_connect", "phone_open", "export_pdf", "status"] {
+        for c in [
+            "open_session",
+            "list_patients",
+            "phone_connect",
+            "phone_numbers",
+            "phone_verify",
+            "phone_verify_check",
+            "phone_change_number",
+            "phone_bin_updated",
+            "phone_open",
+            "export_pdf",
+            "status",
+        ] {
             assert!(!command_allowed("phone", c), "{c} from the phone window");
             assert!(command_allowed("main", c), "{c}");
         }
