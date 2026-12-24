@@ -1,5 +1,5 @@
 import { createLevelSource } from "@openbark/ui";
-import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppContext, loadSettings, type Ctx } from "../context";
 import { HELP_TOPICS, shownTopics } from "../help/topics";
@@ -103,6 +103,38 @@ describe("Help videos follow the theme", () => {
     const { container } = show();
     expect(container.querySelector("video")?.getAttribute("preload")).toBe("none");
     expect(container.querySelector("video")?.hasAttribute("autoplay")).toBe(false);
+  });
+});
+
+describe("Playing a video", () => {
+  it("reads the whole file first, so the scrub bar works where parts of files can't be asked for", async () => {
+    systemDark(false);
+    const get = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
+    vi.stubGlobal("fetch", get);
+    const made = vi.fn(() => "blob:help");
+    const freed = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: made, revokeObjectURL: freed }));
+    const playing = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    const { container, getAllByRole, unmount } = show();
+    expect(get).not.toHaveBeenCalled();
+    fireEvent.click(getAllByRole("button", { name: "Play video" })[0]!);
+    await waitFor(() => expect(playing).toHaveBeenCalled());
+    expect(get.mock.calls[0]?.[0]).toBe("help/getting-started.webm");
+    expect(videoSrc(container)).toBe("blob:help");
+    unmount();
+    expect(freed).toHaveBeenCalledWith("blob:help");
+    playing.mockRestore();
+  });
+
+  it("tries the file itself when it can't be read into memory", async () => {
+    systemDark(false);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("not here")));
+    const playing = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    const { container, getAllByRole } = show();
+    fireEvent.click(getAllByRole("button", { name: "Play video" })[0]!);
+    await waitFor(() => expect(playing).toHaveBeenCalled());
+    expect(videoSrc(container)).toBe("help/getting-started.webm");
+    playing.mockRestore();
   });
 });
 

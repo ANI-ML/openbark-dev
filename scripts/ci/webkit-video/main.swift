@@ -47,7 +47,9 @@ function frame(v) {
     const r = { name, ok: false };
     const v = document.createElement("video");
     try {
-      v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = "help/" + name;
+      v.muted = true; v.playsInline = true; v.preload = "auto";
+      // From memory, as the app plays it (components/HelpVideo.tsx).
+      v.src = URL.createObjectURL(new Blob([await (await fetch("help/" + name)).arrayBuffer()], { type: "video/webm" }));
       document.body.replaceChildren(v);
       await until(v, "loadedmetadata", 20000);
       r.width = v.videoWidth; r.height = v.videoHeight; r.seconds = v.duration;

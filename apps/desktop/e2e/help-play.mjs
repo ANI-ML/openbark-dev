@@ -36,7 +36,8 @@ for (const channel of process.argv.slice(2).length ? process.argv.slice(2) : ["c
         });
       try {
         v.muted = true;
-        v.src = src;
+        // From memory, as the app plays it (components/HelpVideo.tsx).
+        v.src = URL.createObjectURL(new Blob([await (await fetch(src)).arrayBuffer()], { type: "video/webm" }));
         document.body.replaceChildren(v);
         await until("loadedmetadata");
         await v.play();

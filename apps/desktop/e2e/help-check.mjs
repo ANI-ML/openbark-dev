@@ -81,6 +81,9 @@ for (const v of variants) {
       check(videos.length > before, `${what}: the video plays`);
       check(videos.at(-1).includes("-dark.webm") === (options.colorScheme === "dark"), `${what}: it's the recording for the theme`);
       await shot(`${what}-playing`);
+      await sheet.locator(".help-scrub").fill("20");
+      await page.waitForFunction(() => (document.querySelector(".help-sheet video")?.currentTime ?? 0) >= 19.5, null, { timeout: 10000 });
+      check(true, `${what}: the scrub bar moves the video`);
       await sheet.locator(".help-steps li").last().scrollIntoViewIfNeeded();
       await shot(`${what}-steps`);
     }

@@ -41,6 +41,11 @@ type IosVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
  * missing, the light one plays. Until it's first played, a solid surface
  * covers the frame and nothing is loaded: `seconds` says how long it is. It
  * never starts by itself.
+ *
+ * Play reads the whole file (2 MB at most) before it starts. The desktop
+ * app's own scheme answers with whole files, never a part of one, and a
+ * browser can't move about in a video it can't ask for parts of; from memory,
+ * the scrub bar works everywhere.
  */
 export function HelpVideo({ id, title, seconds = 0 }: { id: string; title: string; seconds?: number }) {
   const t = useT();
@@ -48,7 +53,9 @@ export function HelpVideo({ id, title, seconds = 0 }: { id: string; title: strin
   const dark = useDarkTheme();
   const [darkMissing, setDarkMissing] = useState(false);
   const src = dark && !darkMissing ? `help/${id}-dark.webm` : `help/${id}.webm`;
-  /** Play was pressed: carry on in the light recording if the dark one can't load. */
+  /** The file read into memory, as a blob: address. */
+  const [file, setFile] = useState<string | null>(null);
+  /** Play was pressed: start once the file is in, whichever theme's it is. */
   const wanted = useRef(false);
   const [failed, setFailed] = useState(false);
   const [started, setStarted] = useState(false);
@@ -57,9 +64,28 @@ export function HelpVideo({ id, title, seconds = 0 }: { id: string; title: strin
   const [loaded, setLoaded] = useState(0);
   const duration = loaded || seconds;
 
+  const start = () => void video.current?.play()?.catch(() => {});
   const play = () => {
     wanted.current = true;
-    void video.current?.play()?.catch(() => {});
+    if (file) start();
+    else read();
+  };
+  const reading = useRef<AbortController | null>(null);
+  const read = () => {
+    if (reading.current) return;
+    const stop = new AbortController();
+    reading.current = stop;
+    fetch(src, { signal: stop.signal })
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then(
+        (bytes) => !stop.signal.aborted && setFile(URL.createObjectURL(new Blob([bytes], { type: "video/webm" }))),
+        // The element can still try the file itself, and says if it can't.
+        () => {
+          if (stop.signal.aborted) return;
+          reading.current = null;
+          start();
+        },
+      );
   };
   const toggle = () => {
     const v = video.current;
@@ -76,9 +102,22 @@ export function HelpVideo({ id, title, seconds = 0 }: { id: string; title: strin
     if (v.requestFullscreen) void v.requestFullscreen().catch(() => {});
     else v.webkitEnterFullscreen?.();
   };
+  // Another theme's recording, or gone from the screen: let the file go.
   useEffect(() => {
-    if (darkMissing && wanted.current) play();
-  }, [darkMissing]);
+    if (wanted.current) read();
+    return () => {
+      reading.current?.abort();
+      reading.current = null;
+      setFile(null);
+    };
+    // Only when the recording changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src]);
+  useEffect(() => {
+    if (!file) return;
+    if (wanted.current) start();
+    return () => URL.revokeObjectURL(file);
+  }, [file]);
 
   if (failed) {
     return (
@@ -94,7 +133,8 @@ export function HelpVideo({ id, title, seconds = 0 }: { id: string; title: strin
         <video
           ref={video}
           className="help-video"
-          src={src}
+          src={file ?? src}
+          muted
           preload="none"
           playsInline
           aria-label={title}
