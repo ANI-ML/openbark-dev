@@ -2,7 +2,7 @@
 
 OpenBark records a consultation, transcribes it, and drafts the medical record for a veterinarian to check and sign. Everything runs on your computer. Recordings and notes stay on your devices unless you turn on encrypted sync. Even then, only encrypted copies go to your clinic's hub, and nothing comes to us.
 
-The same walkthroughs are in the app under **Help** (on a phone, **Settings → Guides and videos**), each with a short video. **Watch how** opens the right one where you need it: in Templates, in a template, and in Settings, Encrypted sync and Clinic hub. The videos work offline.
+The same walkthroughs are in the app under **Help** (on a phone, **Settings → Guides and videos**), each with a short video. **Watch how** opens the right one where you need it: in Templates, in a template, and in Settings, Encrypted sync, Clinic hub and Phone calls. The videos work offline.
 
 | | Guide | What it covers |
 |---|---|---|
@@ -50,11 +50,13 @@ The **Help videos** workflow records **make-template**, **templates**, **hub** a
 1. **all** records and makes the small files. Choose the groups to record (`hub` makes the hub and sync videos, in that order). Each group gets fresh servers, and the hub one synthetic visit.
 2. Download the `help-videos` artifact into an empty folder and **look at every frame** in `frames`: no cut-off captions, the right screen, no private paths, readable text. Record again until they're right.
 3. Commit the `.webm` files from `help` to `apps/desktop/public/help`, and `videos.json` to `apps/desktop/src/help`. Commit only final files: every version stays in the repository's history.
-4. **check** plays every committed file in Edge and Chrome on Windows and in WebKit on a Mac and an iPhone simulator, and opens Help and **Watch how** in the app.
+4. **check** plays every committed file in Edge and Chrome on Windows and in WebKit on a Mac, and opens Help and **Watch how** in the app.
+
+**phone** records the Phone calls topic. Its build talks to a made-up Twilio account on the runner (`engine/os-connect`'s `fake-twilio` example) and takes a fake voice library, so nothing reaches Twilio and nobody is called. That build is made and used only in the job. The recording shows OpenBark's own screens; the captions say what to do in Twilio's console, and Twilio's pages are never shown or imitated.
 
 **encode** makes the small files again from an earlier run's recordings. **reencode** makes committed recordings smaller; give it the commit that has the first recordings, never files already made smaller, because each pass loses a little.
 
-The codec is VP9 in WebM. An iPhone or Mac that can't play it says so, and shows the written steps.
+The codec is VP9 in WebM. A device that can't play it says so when Play is pressed, and the written steps are below. iPhones need iOS 17.4 or later for WebM, and the simulators on GitHub's runners have no VP9 decoder, so check a new set on a real iPhone.
 
 ### On your own computer
 

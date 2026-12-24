@@ -1,6 +1,6 @@
 // Help and Watch how in the real app: the list, and the sheet opened from
-// Templates, the template editor, Settings > Encrypted sync and Settings >
-// Clinic hub. Checks that a video loads only once it's played, that focus
+// Templates, the template editor, and Settings > Encrypted sync, Clinic hub
+// and Phone calls. Checks that a video loads only once it's played, that focus
 // goes in, stays in and comes back, that unsaved edits survive, the size of
 // the targets, and that nothing leaves this computer. Saves screenshots.
 //   OPENBARK_URL=http://localhost:4370 OUT_DIR=... node e2e/help-check.mjs
@@ -103,6 +103,8 @@ for (const v of variants) {
   await watch("sync", name === "desktop-light");
   await go("#/settings/hub");
   await watch("hub", name === "desktop-dark");
+  await go("#/settings/phone");
+  await watch("phone", name === "phone-light");
 
   await go("#/help");
   await shot("help");
