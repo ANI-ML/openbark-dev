@@ -84,9 +84,9 @@ function overlay(theme) {
     style.textContent = `
       #__help_caption { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 99999;
         width: max-content; max-width: min(860px, calc(100vw - 96px)); padding: 12px 20px; border-radius: 14px; ${capLook}
-        font: 500 19px/1.45 "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center;
+        font: 500 19px/1.45 "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center; text-wrap: balance;
         opacity: 0; transition: opacity 200ms cubic-bezier(0.2, 0, 0, 1); pointer-events: none; }
-      #__help_where { position: fixed; right: 24px; top: 16px; z-index: 99998; padding: 6px 14px; border-radius: 9999px; ${capLook}
+      #__help_where { position: fixed; left: 20px; top: 300px; z-index: 99998; padding: 6px 14px; border-radius: 9999px; ${capLook}
         font: 600 15px/1.45 "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif; pointer-events: none; }
       #__help_where:empty { display: none; }
       #__help_pointer { position: fixed; z-index: 100000; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
@@ -99,7 +99,8 @@ function overlay(theme) {
     ptr.id = "__help_pointer";
     ptr.style.left = "-40px";
     ptr.style.top = "-40px";
-    // Which computer this is, in the videos that show two.
+    // Which computer this is, in the videos that show two: in the empty
+    // part of the side menu, clear of the screen and its sheets.
     const where = document.createElement("div");
     where.id = "__help_where";
     const wrap = document.createElement("div");
@@ -116,9 +117,9 @@ function overlay(theme) {
     );
     addEventListener("mousedown", () => ptr.classList.add("down"), true);
     addEventListener("mouseup", () => ptr.classList.remove("down"), true);
-    window.__captionAt = (where) => {
+    window.__captionAt = (where, top) => {
       cap.style.bottom = where === "top" ? "auto" : "24px";
-      cap.style.top = where === "top" ? "92px" : "auto";
+      cap.style.top = where === "top" ? `${top}px` : "auto";
     };
     window.__caption = (text) => {
       if (text) cap.textContent = text;
@@ -160,14 +161,15 @@ function helpers(page) {
     if (problem) reel.problems.push(`caption "${text.slice(0, 50)}" ${problem}`);
     await page.waitForTimeout(Math.max(0, ms - 400));
   };
-  /** Name the computer on screen ("" for none): top right, until the page changes. */
+  /** Name the computer on screen ("" for none), until the page changes. */
   const where = (text) => page.evaluate((t) => window.__where?.(t), text);
   /** Hide the caption: a caption never carries over onto a screen it doesn't describe. */
   const clear = async () => {
     await page.evaluate(() => window.__caption?.(""));
     await page.waitForTimeout(250);
   };
-  const captionAt = (where) => page.evaluate((w) => window.__captionAt?.(w), where);
+  /** "bottom", or "top" at `top` px: 92 clears a screen header, 140 one whose buttons take a second row. */
+  const captionAt = (where, top = 92) => page.evaluate(([w, y]) => window.__captionAt?.(w, y), [where, top]);
   const center = async (locator) => {
     await locator.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "smooth" }));
     await page.waitForTimeout(700);
@@ -493,7 +495,11 @@ const TOPICS = {
     // The headings: name, add, move, remove.
     await center(heading(0));
     await type(heading(0).locator("input.tb-title"), "History");
-    await caption("Name the first heading, then add the ones you need.", 1800);
+    await caption("Name the first heading,", 1300);
+    await center(add);
+    await point(add);
+    await caption("then choose Add heading for each one you need.", 2000);
+    await clear();
     await click(add);
     await type(heading(1).locator("input.tb-title"), "Medications");
     await clear();
@@ -589,7 +595,7 @@ const TOPICS = {
     const save = page.getByRole("button", { name: "Save my version" });
     await click(save);
     await page.locator(".ob-toast").waitFor();
-    await captionAt("top");
+    await captionAt("top", 140);
     await caption("Saved as your version. Only your drafts follow it.", 3000);
     await clear();
 
@@ -731,7 +737,7 @@ const TOPICS = {
   async hub(page) {
     const { caption, clear, center, click, type, point, where } = helpers(page);
     const there = "Front desk computer";
-    await page.goto(base);
+    await page.goto(`${base}/#/visits`);
     await where(there);
     await caption("Preview: use test data only until the independent security review is finished.", 3600);
     await caption("To share visits between computers, make one computer at the clinic the hub.", 3400);
@@ -811,10 +817,10 @@ const TOPICS = {
       await click(page.locator('.nav-item[data-nav="settings"]'));
       await click(settingsRow(page, section));
     };
-    await page.goto(base);
+    await page.goto(`${base}/#/visits`);
     await where(first);
     await caption("Preview: use test data only until the independent security review is finished.", 3600);
-    await caption("This computer is the clinic hub, and it already syncs. Let's add a second one.", 3400);
+    await caption("This computer is the clinic hub, and it already syncs. Now add your second computer.", 3400);
     await clear();
     await click(page.locator('.nav-item[data-nav="settings"]'));
     await click(settingsRow(page, "Clinic hub"));

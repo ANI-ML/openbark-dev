@@ -89,6 +89,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @openbark/desktop typecheck
       - run: pnpm --filter @openbark/desktop test
+      # Recordings show the app as it will be with them in it: every topic
+      # listed, so Watch how is on screen. The committed list is untouched.
+      - name: List every topic, for the recording
+        if: needs.plan.outputs.what == 'all'
+        run: |
+          cd apps/desktop
+          node -e '
+            const { readFileSync, writeFileSync } = require("node:fs");
+            const list = JSON.parse(readFileSync("src/help/videos.json", "utf8"));
+            const ids = [...readFileSync("src/help/topics.ts", "utf8").matchAll(/^ {4}id: "([a-z-]+)"/gm)].map((m) => m[1]);
+            for (const id of ids) list[id] ??= { seconds: 60, light: 1, dark: 1 };
+            writeFileSync("src/help/videos.json", JSON.stringify(list));
+          '
       - run: pnpm --filter @openbark/desktop build
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
