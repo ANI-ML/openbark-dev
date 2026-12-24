@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../context";
 import * as engine from "../engine";
 import { useT } from "../i18n";
+import { WatchHow } from "./WatchHow";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -116,6 +117,9 @@ export function ClinicHubSection() {
           "Use a staff-only computer with full-disk encryption, and leave it on: devices sync only while it's on and they're on the clinic network.",
         )}
       </p>
+      <div className="watch-row">
+        <WatchHow topic="hub" />
+      </div>
       {error && (
         <p className="ob-notice" data-tone="danger" role="alert">
           {error}

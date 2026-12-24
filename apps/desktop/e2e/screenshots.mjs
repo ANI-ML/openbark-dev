@@ -198,7 +198,7 @@ for (const v of variants) {
   await shot("settings");
 
   await nav("Help");
-  await page.locator(".help-video").waitFor();
+  await page.locator(".help-topic").first().waitFor();
   await shot("help");
 
   console.log(`${v.name}: ${errors.length ? errors.join(" | ") : "no console errors, no horizontal scroll"}`);

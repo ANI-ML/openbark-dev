@@ -1,14 +1,18 @@
 // Record the in-app help videos by driving the real app with captions and a
-// visible pointer: public/help/<topic>.webm (light theme) and
-// public/help/<topic>-dark.webm (dark theme; Help picks it in dark mode).
+// visible pointer: target/help-video-raw/<topic>.webm (light theme) and
+// <topic>-dark.webm (dark theme; Help picks it in dark mode). Then
+// e2e/help-encode.mjs makes the small files the app ships (public/help).
 //
 // Run against a demo server with demo data, never a clinic's own (see
 // docs/guide/README.md for the recipe, its neutral C:/OpenBark-demo paths and
 // the seeded patients the topics expect):
 //   OPENBARK_URL=http://localhost:4318 HELP_THEME=light node e2e/help-videos.mjs [topic ...]
-// The "sync" topic needs two demo servers built with OPENBARK_SYNC_PREVIEW:
-// OPENBARK_URL is the clinic computer that becomes the hub, OPENBARK_SYNC_URL
-// a second computer that joins it, both fresh (.github/workflows/help-videos.yml).
+// The "hub" and "sync" topics need two demo servers built with
+// OPENBARK_SYNC_PREVIEW: OPENBARK_URL is the clinic computer that becomes the
+// hub, OPENBARK_SYNC_URL a second computer that joins it, both fresh, with one
+// synthetic visit on the first. Record them together, hub before sync.
+// "make-template" needs a fresh demo without a team; "templates" a fresh one
+// too (it makes its own team). scripts/ci/help-videos.sh starts them all.
 // HELP_THEME is light (default) or dark. Topics share state in order (record
 // adds Pepper's recheck that patients opens, review signs Mochi's consult that
 // documents uses, team adds the first member), so reset the demo between the
@@ -21,8 +25,10 @@
 // computer's own paths (the user name, AppData, temp folders) and fails the
 // topic if it finds one; it refuses to start if the server's folders aren't
 // neutral. Drafts the videos show are checked too: a cut-off line or a note
-// that's mostly "Not discussed" fails the topic.
-import { mkdirSync, renameSync, rmSync } from "node:fs";
+// that's mostly "Not discussed" fails the topic. So does a caption that runs
+// off the window or under a message. When each caption was shown goes in
+// target/help-video-raw/<name>.json, for the frames to check.
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
@@ -30,7 +36,7 @@ const OLD_NAV = ["record", "patients", "templates", "models", "settings", "help"
 
 const base = process.env.OPENBARK_URL ?? "http://localhost:4318";
 const joiner = process.env.OPENBARK_SYNC_URL ?? "http://localhost:4319";
-const outDir = resolve("public/help");
+const outDir = resolve("../../target/help-video-raw");
 const tmpDir = resolve("../../target/help-video-tmp");
 const fakeMic = resolve(process.env.FAKE_MIC ?? "../../packages/eval/fixtures/audio/smoke.wav");
 // 16:10 like the player, and as small as the app gets before the side
@@ -80,6 +86,9 @@ function overlay(theme) {
         width: max-content; max-width: min(860px, calc(100vw - 96px)); padding: 12px 20px; border-radius: 14px; ${capLook}
         font: 500 19px/1.45 "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center;
         opacity: 0; transition: opacity 200ms cubic-bezier(0.2, 0, 0, 1); pointer-events: none; }
+      #__help_where { position: fixed; right: 24px; top: 16px; z-index: 99998; padding: 6px 14px; border-radius: 9999px; ${capLook}
+        font: 600 15px/1.45 "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif; pointer-events: none; }
+      #__help_where:empty { display: none; }
       #__help_pointer { position: fixed; z-index: 100000; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
         background: ${ptrFill}; border: 2px solid ${ptrLine}; pointer-events: none; transition: transform 120ms; }
       #__help_pointer.down { transform: scale(0.7); background: ${ptrDown}; }`;
@@ -90,9 +99,12 @@ function overlay(theme) {
     ptr.id = "__help_pointer";
     ptr.style.left = "-40px";
     ptr.style.top = "-40px";
+    // Which computer this is, in the videos that show two.
+    const where = document.createElement("div");
+    where.id = "__help_where";
     const wrap = document.createElement("div");
     wrap.id = "__help_overlay";
-    wrap.append(cap, ptr);
+    wrap.append(cap, where, ptr);
     document.body.appendChild(wrap);
     addEventListener(
       "mousemove",
@@ -112,16 +124,44 @@ function overlay(theme) {
       if (text) cap.textContent = text;
       cap.style.opacity = text ? "1" : "0";
     };
+    window.__where = (text) => {
+      where.textContent = text;
+    };
+    // What's wrong with where the caption is, if anything.
+    window.__captionProblem = () => {
+      const c = cap.getBoundingClientRect();
+      if (c.left < 0 || c.top < 0 || c.right > innerWidth || c.bottom > innerHeight) return "runs off the window";
+      if (cap.scrollWidth > cap.clientWidth + 1 || cap.scrollHeight > cap.clientHeight + 1) return "is cut off";
+      const over = (el) => {
+        const b = el.getBoundingClientRect();
+        return b.width > 0 && b.left < c.right && b.right > c.left && b.top < c.bottom && b.bottom > c.top;
+      };
+      if ([...document.querySelectorAll(".ob-toast")].some(over)) return "covers a message";
+      const p = ptr.getBoundingClientRect();
+      if (p.left < c.right && p.right > c.left && p.top < c.bottom && p.bottom > c.top) return "covers the pointer";
+      return null;
+    };
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", install);
   else install();
 }
 
+/** Per page: when it was opened, its captions and when they were shown, and what was wrong with them. */
+const reels = new WeakMap();
+
 function helpers(page) {
+  const reel = reels.get(page);
   const caption = async (text, ms = 2800) => {
     await page.evaluate((t) => window.__caption?.(t), text);
-    await page.waitForTimeout(ms);
+    const mark = { at: (Date.now() - reel.opened) / 1000, ms, text };
+    reel.marks.push(mark);
+    await page.waitForTimeout(Math.min(ms, 400));
+    const problem = await page.evaluate(() => window.__captionProblem?.() ?? null).catch(() => null);
+    if (problem) reel.problems.push(`caption "${text.slice(0, 50)}" ${problem}`);
+    await page.waitForTimeout(Math.max(0, ms - 400));
   };
+  /** Name the computer on screen ("" for none): top right, until the page changes. */
+  const where = (text) => page.evaluate((t) => window.__where?.(t), text);
   /** Hide the caption: a caption never carries over onto a screen it doesn't describe. */
   const clear = async () => {
     await page.evaluate(() => window.__caption?.(""));
@@ -157,7 +197,7 @@ function helpers(page) {
     await page.waitForTimeout(250);
   };
   const nav = (i) => page.locator(`.nav-item[data-nav="${OLD_NAV[i]}"]`);
-  return { caption, clear, captionAt, center, point, click, type, nav };
+  return { caption, clear, captionAt, center, point, click, type, nav, where };
 }
 
 /**
@@ -194,6 +234,34 @@ async function openVisit(page, h, name) {
   await h.click(page.locator("tr.row-link", { hasText: name }).first());
   await page.locator(".note").waitFor();
 }
+
+/** A section of Settings, by its name: the list on a computer, a row on a phone. */
+const settingsRow = (page, label) => page.locator(".settings-nav-item, .settings-row", { hasText: label }).first();
+
+/**
+ * What a topic needs on its fresh demo server before it's recorded. Returns
+ * the team member using the app, if any.
+ */
+const SETUP = {
+  async templates() {
+    const post = async (body) => {
+      const res = await fetch(`${base}/api/users`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "X-OpenBark": "1" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`demo team: ${res.status} ${await res.text()}`);
+      return res.json();
+    };
+    // The first member is the admin; the technician is the one using the app.
+    const vet = await post({ name: "Dr Rivera", role: "dvm", pin: "2468" });
+    return post({ name: "Sam Okafor", role: "rvt", pin: "1357", by: vet.id });
+  },
+};
+
+/** Topics that need the second server, and the ones that need their own fresh demo. */
+const TWO_SERVERS = ["hub", "sync"];
+const OWN_DEMO = ["make-template", "templates"];
 
 const TOPICS = {
   async "getting-started"(page) {
@@ -401,51 +469,194 @@ const TOPICS = {
     await caption("Signed.", 2200);
   },
 
-  async templates(page) {
-    const { caption, clear, point, click, type, nav } = helpers(page);
+  async "make-template"(page) {
+    const { caption, clear, center, point, click, type, nav } = helpers(page);
+    const heading = (i) => page.locator(".tb-heading").nth(i);
+    const kindOf = (h) => h.locator("select", { has: page.locator('option[value="medications"]') }).first();
+    const add = page.locator(".builder-structure > .ob-button").last();
     await page.goto(base);
     await click(nav(2));
-    await caption("Templates are the headings of your notes. Each kind of visit has its own.", 3200);
+    await page.locator(".tpl-row").first().waitFor();
+    await caption("A template is the headings of your notes. Here's how to make your own.", 3000);
+    const start = page.getByRole("button", { name: "New template", exact: true });
+    await point(start);
+    await caption("Choose New template.", 1400);
     await clear();
-    const soap = page.getByRole("button", { name: "Start from SOAP" }).first();
-    await point(soap);
-    await caption("Start a new one from SOAP, or from blank headings.", 2600);
-    await click(soap);
+    await click(start);
+    await page.locator(".builder-meta").waitFor();
+    await type(page.locator(".builder-meta input.ob-input").nth(0), "Senior wellness visit");
+    await caption("Give it a name, and say who uses it and when.", 800);
+    await type(page.locator(".builder-meta input.ob-input").nth(1), "Yearly check for older dogs and cats.");
+    await page.waitForTimeout(900);
     await clear();
-    await page.locator(".tb-heading").first().waitFor();
-    await point(page.locator(".builder-meta input.ob-input").first());
-    await caption("Name it and say what it's for.", 1200);
-    await type(page.locator(".builder-meta input.ob-input").first(), "Dental cleaning");
-    await type(page.locator(".builder-meta input.ob-input").nth(1), "Scale and polish under anaesthesia, with any extractions.");
-    await page.waitForTimeout(600);
-    await clear();
-    const add = page.locator(".builder-structure > .ob-button").last();
-    await point(add);
-    await caption("Add a heading, and give it a name.", 1600);
+
+    // The headings: name, add, move, remove.
+    await center(heading(0));
+    await type(heading(0).locator("input.tb-title"), "History");
+    await caption("Name the first heading, then add the ones you need.", 1800);
     await click(add);
-    const heading = page.locator(".tb-heading").last();
-    await type(heading.locator("input.tb-title"), "Anaesthesia");
-    await page.waitForTimeout(600);
+    await type(heading(1).locator("input.tb-title"), "Medications");
     await clear();
-    const format = heading.locator("select", { has: page.locator('option[value="medications"]') });
-    await point(format);
-    await caption("Choose what goes under it, and write plain-language instructions.", 1600);
-    await format.selectOption("medications");
-    await type(heading.locator("textarea"), "Premedication, induction and maintenance as said.");
-    await page.waitForTimeout(1200);
+    await point(kindOf(heading(1)));
+    await kindOf(heading(1)).selectOption("medications");
+    await caption("Choose what goes under each heading: bullet points, measurements, medications and more.", 3200);
     await clear();
-    const tab = page.locator(".builder-preview [role=tab]").nth(1);
-    await click(tab);
-    await caption(
-      "This is exactly what the model is told. Every template keeps the core rules: only what was said.",
-      3800,
-    );
+    await click(add);
+    await type(heading(2).locator("input.tb-title"), "Physical exam");
+    await click(add);
+    await type(heading(3).locator("input.tb-title"), "Other");
+    await clear();
+    await point(page.getByRole("button", { name: "Remove Other" }));
+    await caption("Remove a heading you don't need,", 1500);
+    await click(page.getByRole("button", { name: "Remove Other" }));
+    const up = page.getByRole("button", { name: "Move Physical exam up" });
+    await point(up);
+    await caption("and move one with the arrows.", 1300);
+    await click(up);
+    await page.waitForTimeout(900);
+    await clear();
+
+    // An instruction, then an exam pasted where an instruction goes.
+    await center(heading(0));
+    await type(heading(0).locator("textarea.tb-text").first(), "Appetite, thirst, energy and weight at home, as the client describes them.");
+    await caption("An instruction says in plain words what belongs under a heading.", 3000);
+    await clear();
+    const exam = heading(1);
+    await center(exam);
+    await click(exam.locator("textarea.tb-text").first());
+    await page.keyboard.insertText("Eyes: Normal, no discharge\nEars: Normal, clean\nHeart: Normal, no murmur\nSkin: Normal, no masses");
+    const warning = exam.locator(".lint-pasted");
+    await warning.waitFor({ timeout: 10000 });
+    await center(warning);
+    await caption("Pasted a normal exam into an instruction? OpenBark warns you: the model could write it as if it was said.", 4600);
+    const move = warning.getByRole("button", { name: "Move these lines into Normal findings" });
+    await point(move);
+    await caption("Move these lines into Normal findings.", 1600);
+    await clear();
+    await click(move);
+    await warning.waitFor({ state: "detached" });
+    const normal = exam.getByLabel("Normal findings for Physical exam");
+    await center(normal);
+    await click(normal);
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("\nTeeth: Normal, no tartar", { delay: 40 });
+    await caption("Add your own, one body system per line.", 2200);
+    await caption("They're never sent to the model. A line is used only if nobody mentioned that system.", 3800);
+    await caption("A veterinarian confirms or removes each one before signing.", 3000);
+    await clear();
+
+    // The preview, then Save.
+    const preview = page.locator(".builder-preview");
+    await point(preview.locator("[role=tab]").nth(0));
+    await caption("Check how the note will look,", 2000);
+    await click(preview.locator("[role=tab]").nth(1));
+    await caption("and exactly what the model is told.", 2600);
     await clear();
     const save = page.locator(".head-actions .ob-button[data-variant=primary]");
     await point(save);
-    await caption("Save it, then try it on a recorded consult.", 1600);
+    await caption("Then choose Save.", 1300);
+    await clear();
     await click(save);
-    await page.waitForTimeout(1400);
+    await page.locator(".ob-toast").waitFor();
+    await page.waitForTimeout(1600);
+    await click(page.locator(".builder-title .ob-button").first());
+    const row = page.locator(".tpl-row", { hasText: "Senior wellness visit" });
+    await row.waitFor();
+    await page.locator(".ob-toast").waitFor({ state: "detached" });
+    await point(row);
+    await caption("It's in your templates now, ready to choose on Record.", 3200);
+  },
+
+  async templates(page) {
+    const { caption, clear, captionAt, center, point, click, type, nav } = helpers(page);
+    const row = () => page.locator(".tpl-row", { hasText: "Recheck" }).first();
+    const back = () => click(page.locator(".builder-title .ob-button").first());
+    await page.goto(base);
+    await click(nav(2));
+    await point(row());
+    await caption("You can change any template, including the ones that come with OpenBark.", 3200);
+    await clear();
+    await click(row());
+    await page.locator(".builder-notice").waitFor();
+    await point(page.locator(".builder-notice"));
+    await caption("With a team, your changes are saved as your version. Everyone else keeps the original.", 3800);
+    await clear();
+    const plan = page.getByLabel("Instruction for Plan", { exact: true });
+    await center(plan);
+    await type(plan, "Treatment first, then what the owner does at home.");
+    await caption("Change a heading or its instruction.", 2000);
+    await clear();
+    const save = page.getByRole("button", { name: "Save my version" });
+    await click(save);
+    await page.locator(".ob-toast").waitFor();
+    await captionAt("top");
+    await caption("Saved as your version. Only your drafts follow it.", 3000);
+    await clear();
+
+    // Yours and the original, side by side.
+    await click(page.getByRole("button", { name: "Compare with original" }));
+    const compare = page.locator(".compare-sheet");
+    await compare.locator(".compare-list").first().waitFor();
+    await page.waitForTimeout(500);
+    await captionAt("bottom");
+    await caption("Compare with original shows what you changed.", 3200);
+    await clear();
+    await click(compare.getByRole("button", { name: "Close" }));
+    await compare.waitFor({ state: "detached" });
+
+    // Back to the original, and Undo.
+    const reset = page.getByRole("button", { name: "Reset to original" });
+    await page.locator(".ob-toast").waitFor({ state: "detached" });
+    await point(reset);
+    await caption("Reset to original goes back to the original.", 2200);
+    await clear();
+    await captionAt("top");
+    await click(reset);
+    const undo = page.locator(".ob-toast").getByRole("button", { name: "Undo" });
+    await undo.waitFor();
+    await point(undo);
+    await caption("Changed your mind? Undo brings your version back.", 3000);
+    await clear();
+    await click(undo);
+    await reset.waitFor();
+    await captionAt("bottom");
+    await page.waitForTimeout(600);
+
+    // The list tells yours from the hospital's.
+    await back();
+    await row().locator(".tpl-badges", { hasText: "Your version" }).waitFor();
+    await point(row());
+    await caption("The list marks it Your version.", 2400);
+    await clear();
+    await click(row());
+
+    // Share it: an admin approves with their PIN.
+    const share = page.getByRole("button", { name: "Share with the hospital" });
+    await point(share);
+    await caption("Want everyone to use it? Share with the hospital.", 2400);
+    await clear();
+    await click(share);
+    const dialog = page.locator(".share-dialog");
+    await dialog.waitFor();
+    await captionAt("top");
+    await point(dialog.locator(".share-choices label").first());
+    await caption("Make it the hospital's template, or add it as a new one.", 2800);
+    const admin = dialog.getByLabel("Admin approving");
+    await point(admin);
+    await admin.selectOption({ label: "Dr Rivera" });
+    await caption("An admin approves with their PIN.", 1200);
+    await type(dialog.getByLabel("Admin's PIN"), "2468");
+    await page.waitForTimeout(700);
+    await clear();
+    await click(dialog.getByRole("button", { name: "Share with the hospital" }));
+    await dialog.waitFor({ state: "detached" });
+    await captionAt("bottom");
+    const notice = page.locator(".builder-notice", { hasText: "hospital's version" });
+    await notice.waitFor();
+    await point(notice);
+    await page.locator(".ob-toast").waitFor({ state: "detached" });
+    await caption("Now it's the hospital's version, for everyone who uses OpenBark on this computer.", 3800);
+    await caption("Anyone with their own version keeps it. An admin can go back to the built-in at any time.", 4000);
   },
 
   async documents(page) {
@@ -517,85 +728,196 @@ const TOPICS = {
     );
   },
 
-  async sync(page) {
-    const { caption, clear, click, type, point } = helpers(page);
-    const settingsRow = (label) => page.locator(".settings-nav-item, .settings-row", { hasText: label }).first();
-    // The clinic computer becomes the hub.
+  async hub(page) {
+    const { caption, clear, center, click, type, point, where } = helpers(page);
+    const there = "Front desk computer";
     await page.goto(base);
-    await caption("Encrypted sync connects your iPhone and other computers through one computer at the clinic: the clinic hub.", 3600);
+    await where(there);
+    await caption("Preview: use test data only until the independent security review is finished.", 3600);
+    await caption("To share visits between computers, make one computer at the clinic the hub.", 3400);
     await clear();
     await click(page.locator('.nav-item[data-nav="settings"]'));
-    await click(settingsRow("Clinic hub"));
-    await caption("On the clinic computer, open Settings, Clinic hub. Use a staff-only computer that stays on.", 3400);
-    await click(page.locator("label.opt-row", { hasText: "Make this computer the clinic hub" }));
+    await click(settingsRow(page, "Clinic hub"));
+    await page.locator(".hub-section label.opt-row").first().waitFor();
+    await caption("Open Settings, Clinic hub, on a staff-only computer that stays on.", 3400);
+    await clear();
+    const turnOn = page.locator("label.opt-row", { hasText: "Make this computer the clinic hub" });
+    await point(turnOn);
+    await caption("Turn on Make this computer the clinic hub. Until you do, nothing listens on the network.", 3800);
+    await clear();
+    await click(turnOn);
     await page.getByText(/Listening on port/).waitFor({ timeout: 20000 });
-    await caption("Turn on Make this computer the clinic hub. Nothing listens on the network until you do.", 3400);
-    await click(page.getByRole("button", { name: "New join code" }));
-    const joinBox = page.locator(".hub-join");
-    await joinBox.waitFor({ timeout: 20000 });
-    await point(joinBox.locator(".pair-words"));
-    await caption("New join code shows the code, the hub's address and a certificate check. A code works once, for 30 minutes.", 4200);
-    const code = (await joinBox.locator(".pair-words").innerText()).trim();
-    const address = (await joinBox.locator("p", { hasText: "Address" }).locator(".mono").innerText()).trim();
-    const check = (await joinBox.locator("p", { hasText: "Certificate check" }).locator(".mono").innerText()).trim();
-    await clear();
+    await page.locator(".ob-toast").waitFor({ state: "detached" });
 
-    // Another device on the clinic network joins it.
-    await page.goto(joiner);
-    await caption("Now on the iPhone or another computer, on the same clinic network.", 3000);
-    await click(page.locator('.nav-item[data-nav="settings"]'));
-    await click(settingsRow("Encrypted sync"));
-    await caption("Open Settings, Encrypted sync, and choose Join your clinic hub.", 3000);
-    await click(page.getByRole("button", { name: "Join your clinic hub" }));
+    // The hub computer's own visits sync too.
+    const self = page.getByRole("button", { name: "Sync this computer through its hub" });
+    await center(self);
+    await point(self);
+    await caption("To share this computer's own visits, sync it through its hub.", 3000);
     await clear();
-    await type(page.locator('input[placeholder="ABCD-EFGH"]'), code);
-    await caption("Type the join code from the hub.", 2400);
-    await type(page.locator("#hub-address"), address);
-    await caption("Type the hub's address, or choose Find on this network.", 2800);
-    await type(page.locator('input[placeholder="XXXXX-XXXXX"]'), check);
-    await caption("Then the certificate check. It proves this is your clinic's hub.", 3000);
-    await clear();
-    await type(page.locator('input[placeholder="Front desk PC"]'), "Exam room computer");
-    await caption("This is your first device: give it a name, then Join the hub.", 3000);
-    await click(page.getByRole("button", { name: "Join the hub" }));
+    await click(self);
+    const resume = page.getByRole("button", { name: "Continue setting up sync" });
+    await resume.waitFor({ timeout: 30000 });
+    await page.locator(".ob-toast").waitFor({ state: "detached" });
+    await where(there);
+    await click(resume);
     const words = page.locator(".kit-words li");
     await words.first().waitFor({ timeout: 30000 });
-    await clear();
+    await page.waitForTimeout(500);
     await point(words.first());
-    await caption("These 24 words are your Recovery Kit. Print them, or keep them in your clinic's password manager.", 4200);
+    await caption("Keep these 24 words, your Recovery Kit: printed, or in the clinic's password manager.", 4200);
+    await clear();
     const kit = (await words.allInnerTexts()).map((w) => w.trim());
     await click(page.getByRole("button", { name: "I've kept it safe" }));
-    await clear();
-    await caption("Type the two words OpenBark asks for. Syncing starts after this.", 2800);
     const asked = page.locator("label.ob-field span.label", { hasText: /^Word \d+$/ });
+    await asked.first().waitFor();
     for (const label of await asked.all()) {
       const n = Number((await label.innerText()).replace(/\D+/g, ""));
       await type(label.locator("xpath=..").locator("input"), kit[n - 1]);
     }
-    await click(page.getByRole("button", { name: "Check and start syncing" }));
-    await page.getByRole("button", { name: "Done" }).waitFor({ timeout: 30000 });
-    await caption("Transcripts, notes and patient details now sync, encrypted. Recordings never leave the device that recorded them.", 4200);
-    await click(page.getByRole("button", { name: "Done" }));
-    await page.getByText(/Syncing with the clinic hub/).first().waitFor({ timeout: 30000 });
-    await point(page.getByText(/Syncing with the clinic hub/).first());
-    await caption("Devices sync every 30 seconds while OpenBark is open and they're on the clinic network.", 3400);
-    await point(page.getByRole("button", { name: "Add a device" }));
-    await caption("Your next device: join with a new code and choose I already use OpenBark on another device. Then type its 6 words here, in Add a device.", 5200);
+    await caption("Type the two words it asks for. Then syncing starts.", 2400);
     await clear();
-    await caption("Preview: use test data only until the independent security review is finished.", 3400);
+    await click(page.getByRole("button", { name: "Check and start syncing" }));
+    const done = page.getByRole("button", { name: "Done" });
+    await done.waitFor({ timeout: 30000 });
+    await click(done);
+
+    // A join code for each other device.
+    await click(settingsRow(page, "Clinic hub"));
+    const code = page.getByRole("button", { name: "New join code" });
+    await code.waitFor();
+    await point(code);
+    await caption("For each computer or iPhone that joins, choose New join code.", 2800);
+    await clear();
+    await click(code);
+    const join = page.locator(".hub-join");
+    await join.waitFor({ timeout: 20000 });
+    await center(join);
+    await point(join.locator(".pair-words"));
+    await caption("The hub shows a code, its address and a certificate check. A code works once, for 30 minutes.", 4400);
+    await caption("Transcripts, notes and patient details travel encrypted. Recordings never leave the computer that made them.", 4400);
+    await caption("Next: Share visits between computers.", 2400);
+  },
+
+  async sync(page) {
+    const { caption, clear, center, click, type, point, where } = helpers(page);
+    const first = "Front desk computer";
+    const second = "Exam room computer";
+    /** Open Settings, <section> on one of the two computers, and say which one it is. */
+    const open = async (server, name, section) => {
+      await clear();
+      await page.goto(server);
+      await where(name);
+      await click(page.locator('.nav-item[data-nav="settings"]'));
+      await click(settingsRow(page, section));
+    };
+    await page.goto(base);
+    await where(first);
+    await caption("Preview: use test data only until the independent security review is finished.", 3600);
+    await caption("This computer is the clinic hub, and it already syncs. Let's add a second one.", 3400);
+    await clear();
+    await click(page.locator('.nav-item[data-nav="settings"]'));
+    await click(settingsRow(page, "Clinic hub"));
+    const newCode = page.getByRole("button", { name: "New join code" });
+    await newCode.waitFor();
+    await click(newCode);
+    // The last code, from the hub video, may still be on screen: wait for this one.
+    await page.waitForTimeout(1200);
+    const box = page.locator(".hub-join");
+    await box.waitFor({ timeout: 20000 });
+    await center(box);
+    await point(box.locator(".pair-words"));
+    await caption("On the hub, choose New join code.", 2800);
+    const code = (await box.locator(".pair-words").innerText()).trim();
+    const address = (await box.locator("p", { hasText: "Address" }).locator(".mono").innerText()).trim();
+    const check = (await box.locator("p", { hasText: "Certificate check" }).locator(".mono").innerText()).trim();
+
+    // The second computer joins, as another device of the same person.
+    await open(joiner, second, "Encrypted sync");
+    const start = page.getByRole("button", { name: "Join your clinic hub" });
+    await start.waitFor();
+    await point(start);
+    await caption("On the second computer, open Settings, Encrypted sync, and choose Join your clinic hub.", 3600);
+    await clear();
+    await click(start);
+    await type(page.locator('input[placeholder="ABCD-EFGH"]'), code);
+    await caption("Type the code from the hub,", 1400);
+    await type(page.locator("#hub-address"), address);
+    await caption("its address, or choose Find on this network,", 2000);
+    await type(page.locator('input[placeholder="XXXXX-XXXXX"]'), check);
+    await caption("and the certificate check. It proves this is your clinic's hub.", 3000);
+    await clear();
+    const known = page.getByText("I already use OpenBark on another device", { exact: true });
+    await click(known);
+    await caption("Choose I already use OpenBark on another device.", 2400);
+    await clear();
+    await type(page.locator('input[placeholder="Front desk PC"]'), second);
+    await click(page.getByRole("button", { name: "Join the hub" }));
+    const six = page.locator(".sync-sheet .pair-words");
+    await six.waitFor({ timeout: 30000 });
+    await page.waitForTimeout(400);
+    await point(six);
+    await caption("It shows 6 words. Type them on the computer that already syncs.", 3600);
+    const words = (await six.innerText()).trim();
+
+    // The first computer lets it in, and gives a code back.
+    await open(base, first, "Encrypted sync");
+    const addDevice = page.getByRole("button", { name: "Add a device" });
+    await addDevice.waitFor();
+    await point(addDevice);
+    await caption("There, choose Add a device and type the 6 words.", 2400);
+    await clear();
+    await click(addDevice);
+    const sheet = page.locator(".ob-sheet");
+    await type(sheet.locator("input.ob-input"), words);
+    await click(sheet.getByRole("button", { name: "Check", exact: true }));
+    const approve = sheet.getByRole("button", { name: "Add device", exact: true });
+    await approve.waitFor({ timeout: 30000 });
+    await point(approve);
+    await caption("Check the name, then choose Add device.", 2400);
+    await clear();
+    await click(approve);
+    const reply = sheet.locator(".pair-words");
+    await reply.waitFor({ timeout: 30000 });
+    await point(reply);
+    await caption("It shows a code to type on the second computer.", 2800);
+    const confirm = (await reply.innerText()).trim();
+
+    await open(joiner, second, "Encrypted sync");
+    const field = page.locator('input[placeholder="XXXX-XXXX"]');
+    await field.waitFor({ timeout: 60000 });
+    await type(field, confirm);
+    await caption("Type it, and choose Confirm and start syncing.", 2200);
+    await clear();
+    await click(page.getByRole("button", { name: "Confirm and start syncing" }));
+    await page.getByText(/Syncing with the clinic hub/).first().waitFor({ timeout: 60000 });
+    await page.locator(".ob-toast").waitFor({ state: "detached" });
+
+    // The front desk's visit is here, without its recording.
+    await click(page.locator('.nav-item[data-nav="visits"]'));
+    const visit = page.locator("tr.row-link", { hasText: "Pepper" }).first();
+    await visit.waitFor({ timeout: 90000 });
+    await point(visit);
+    await caption("The visits from the front desk computer are here now.", 3000);
+    await clear();
+    await click(visit);
+    await page.locator(".note").first().waitFor({ timeout: 30000 });
+    await page.waitForTimeout(600);
+    await caption("The transcript and the note came across, encrypted. The recording stays on the computer that made it.", 4600);
+    await caption("Computers sync every 30 seconds while OpenBark is open and they're on the clinic network.", 3800);
   },
 };
 
-// Every topic by default; sync only when its second server is named.
+// The topics of the seeded demo by default; the others are named, each with its own servers.
 const wanted = process.argv.slice(2).length
   ? process.argv.slice(2)
-  : Object.keys(TOPICS).filter((id) => id !== "sync" || process.env.OPENBARK_SYNC_URL);
+  : Object.keys(TOPICS).filter((id) => !TWO_SERVERS.includes(id) && !OWN_DEMO.includes(id));
 const unknown = wanted.filter((id) => !TOPICS[id]);
 if (unknown.length) throw new Error(`unknown topics: ${unknown.join(", ")}`);
 
 // The folders shown in Settings, Storage must be neutral demo folders (on
-// both servers when the sync topic is recorded).
-const servers = wanted.includes("sync") ? [base, joiner] : [base];
+// both servers when a topic shows two).
+const servers = wanted.some((id) => TWO_SERVERS.includes(id)) ? [base, joiner] : [base];
 for (const path of servers.flatMap((server) => ["/api/storage", "/api/status"].map((p) => `${server}${p}`))) {
   const text = await fetch(path).then((r) => r.text());
   const hit = text.match(LEAK);
@@ -668,21 +990,25 @@ for (const id of wanted) {
   const leaks = new Set();
   await ctx.exposeBinding("__helpLeak", (_source, text) => leaks.add(text));
   const fresh = id === "getting-started";
+  const member = SETUP[id] ? await SETUP[id]() : null;
   await ctx.addInitScript(
-    ({ seed, fresh, theme }) => {
+    ({ seed, fresh, theme, member }) => {
       try {
         localStorage.setItem("openbark.theme", theme);
         if (!fresh && !localStorage.getItem("openbark.settings"))
           localStorage.setItem("openbark.settings", JSON.stringify(seed));
+        if (member) localStorage.setItem("openbark.user", JSON.stringify(member));
       } catch {
         // Storage can be unavailable; the theme still follows colorScheme.
       }
     },
-    { seed: SEEDED, fresh, theme },
+    { seed: SEEDED, fresh, theme, member },
   );
   await ctx.addInitScript(overlay, theme);
   await ctx.addInitScript(leakWatch, LEAK.source);
   const page = await ctx.newPage();
+  const reel = { opened: Date.now(), marks: [], problems: [] };
+  reels.set(page, reel);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   try {
@@ -691,11 +1017,18 @@ for (const id of wanted) {
   } catch (e) {
     errors.push(String(e).split("\n")[0]);
   }
+  errors.push(...reel.problems);
   const video = page.video();
+  // What was on screen when a topic stopped, beside its recording.
+  if (errors.length) {
+    mkdirSync(failedDir, { recursive: true });
+    await page.screenshot({ path: `${failedDir}/${id}${suffix}.png` }).catch(() => {});
+  }
   await ctx.close();
   const path = await video.path();
   const name = `${id}${suffix}.webm`;
   if (leaks.size) errors.push(`private text on screen: ${[...leaks].slice(0, 3).join(" / ")}`);
+  writeFileSync(`${errors.length ? (mkdirSync(failedDir, { recursive: true }), failedDir) : outDir}/${id}${suffix}.json`, JSON.stringify(reel.marks, null, 1));
   if (errors.length) {
     // Never ship a broken or leaking video: keep it aside to look at.
     failures++;

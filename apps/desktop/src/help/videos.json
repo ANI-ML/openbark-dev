@@ -1,0 +1,10 @@
+{
+  "getting-started": {"seconds": 43.5, "light": 4883653, "dark": 4889669},
+  "patients": {"seconds": 31.8, "light": 3043624, "dark": 2969719},
+  "record": {"seconds": 95.1, "light": 15532350, "dark": 15256660},
+  "review": {"seconds": 59.3, "light": 12070796, "dark": 12333346},
+  "templates": {"seconds": 45.2, "light": 6548931, "dark": 6501389},
+  "documents": {"seconds": 45.6, "light": 7618653, "dark": 7476525},
+  "team": {"seconds": 28.5, "light": 3075845, "dark": 3052198},
+  "sync": {"seconds": 84.3, "light": 10540673, "dark": 10232479}
+}

@@ -1,14 +1,18 @@
 name: Help videos
 
-# Records the in-app Help video for setting up encrypted sync (Help, Set up
-# encrypted sync): apps/desktop/e2e/help-videos.mjs drives the real app in
-# Chromium against two demo servers on one runner, the clinic computer that
-# becomes the hub and a second computer that joins it, in the light and the
-# dark theme. Fresh demo folders under /openbark-demo (neutral paths, no
-# visits, a throwaway data key), so nothing private can show; the script also
-# refuses to record if a server shows the runner's own paths. The videos and a
-# few frames from each are uploaded as the "help-videos" artifact, to be
-# checked and committed to apps/desktop/public/help.
+# Records the in-app Help videos about templates and about sharing visits
+# through a clinic hub: apps/desktop/e2e/help-videos.mjs drives the real app
+# in Chromium against demo servers on the runner, in the light and the dark
+# theme. scripts/ci/help-videos.sh starts fresh servers for each group with
+# neutral folders under /openbark-demo, throwaway data keys and at most one
+# synthetic visit (the committed smoke consult), so nothing private can show;
+# the script also refuses to record if a server shows the runner's own paths,
+# and fails a topic if one ever appears on screen. e2e/help-encode.mjs then
+# makes the small files the app ships. The videos, their list
+# (src/help/videos.json) and a frame from every caption are uploaded as the
+# "help-videos" artifact, to be looked at and committed. The last jobs play
+# every file in Edge and Chrome on Windows and in WebKit on a Mac and an
+# iPhone simulator, and check Help and Watch how in the app.
 #
 # Manual: run it from the Actions tab, or push a commit whose message contains
 # [help-videos] to a docs/, feat/, fix/, design/ or chore/ branch. It never
@@ -16,33 +20,103 @@ name: Help videos
 
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        description: "all; ui (type check, tests, build); encode (again, from raw_run); reencode (committed files at from_ref); check (play the committed files)"
+        type: choice
+        options: [all, ui, encode, reencode, check]
+        default: all
+      groups:
+        description: "What to record: make-template, templates, hub (the hub and sync videos)"
+        type: string
+        default: "make-template templates hub"
+      raw_run:
+        description: "encode: the run whose recordings to use"
+        type: string
+        default: ""
+      from_ref:
+        description: "reencode: the commit with the files to make smaller (always the first recordings, never files already made smaller)"
+        type: string
+        default: ""
+      topics:
+        description: "encode, reencode: topics (default: all)"
+        type: string
+        default: ""
+      crf:
+        description: "encode, reencode: quality (lower is sharper and larger)"
+        type: string
+        default: "34"
+      fps:
+        description: "encode, reencode: frames a second"
+        type: string
+        default: "25"
   push:
     branches: ["docs/**", "feat/**", "fix/**", "design/**", "chore/**"]
 
 permissions:
   contents: read
-
-concurrency:
-  group: help-videos-${{ github.ref }}
-  cancel-in-progress: true
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
   NODE_VERSION: "24.22.0"
+  WHAT: ${{ inputs.what || 'all' }}
 
 jobs:
-  sync:
-    name: Sync setup video (light and dark)
+  # One place decides what runs. No concurrency group: a push that records
+  # nothing must not cancel a recording.
+  plan:
+    name: Plan
     if: github.repository == 'ANI-ML/openbark-dev' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[help-videos]'))
+    runs-on: ubuntu-24.04
+    outputs:
+      what: ${{ env.WHAT }}
+    steps:
+      - run: echo "$WHAT"
+
+  ui:
+    name: UI (type check, tests, build)
+    needs: plan
+    if: contains(fromJSON('["all", "ui", "check"]'), needs.plan.outputs.what)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @openbark/desktop typecheck
+      - run: pnpm --filter @openbark/desktop test
+      - run: pnpm --filter @openbark/desktop build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: help-ui
+          path: apps/desktop/dist
+          retention-days: 3
+
+  engine:
+    name: OpenBark for the demo servers
+    needs: plan
+    if: contains(fromJSON('["all", "check"]'), needs.plan.outputs.what)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # The binary itself is cached, so recording again needs no build.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: bin
+        with:
+          path: help-bin
+          key: help-videos-bin-${{ hashFiles('Cargo.lock', 'engine/**', 'packages/templates/**', 'packages/dental/**', 'rust-toolchain.toml') }}
       - name: System packages (libclang, ALSA)
+        if: steps.bin.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y libclang-dev cmake libasound2-dev
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: steps.bin.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.cargo/registry
@@ -50,98 +124,236 @@ jobs:
             target
           key: cargo-help-videos/${{ github.repository }}/${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            cargo-help-videos/${{ github.repository }}/
             cargo-hub-e2e/${{ github.repository }}/
             cargo-linux/${{ github.repository }}/
       # Sync and hub mode are offered only by builds made with this set.
-      - run: cargo build --release -p os-cli
+      - name: Build
+        if: steps.bin.outputs.cache-hit != 'true'
         env:
           OPENBARK_SYNC_PREVIEW: "1"
+        run: |
+          cargo build --release -p os-cli
+          mkdir -p help-bin
+          cp target/release/openbark help-bin/
+          # Shared libraries the build put beside the binary, if any.
+          find target/release -maxdepth 1 -name '*.so*' -exec cp -P {} help-bin/ \;
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: help-engine
+          path: help-bin
+          retention-days: 3
+
+  visit:
+    name: One synthetic visit
+    needs: [plan, engine]
+    if: needs.plan.outputs.what == 'all'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: help-engine
+          path: target/release
+      - run: sudo apt-get update && sudo apt-get install -y libasound2t64 libgomp1 && chmod +x target/release/openbark
+      # The visit is kept with its throwaway key: synthetic, and made once.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: seed
+        with:
+          path: help-seed
+          key: help-videos-visit-${{ hashFiles('packages/eval/fixtures/audio/smoke.wav', 'packages/templates/recheck/**', 'scripts/ci/help-videos.sh', 'engine/os-engine/**') }}
+      - name: Models
+        id: models
+        if: steps.seed.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/models
+          key: models-${{ hashFiles('engine/os-models/catalog.json') }}-e2b
+      - name: Download models
+        if: steps.seed.outputs.cache-hit != 'true' && steps.models.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/models
+          export OPENBARK_MODELS_DIR=~/models
+          for id in silero-vad parakeet-tdt-0.6b-v3-int8 pyannote-segmentation-3.0 wespeaker-en-resnet34-lm gemma-4-e2b-it-q4_0; do
+            target/release/openbark models pull "$id"
+          done
+      - name: Transcribe and draft it
+        if: steps.seed.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p apps/desktop/dist && echo '<!doctype html><title>OpenBark</title>' > apps/desktop/dist/index.html
+          OPENBARK_MODELS_DIR=~/models E2E_LLM=gemma-4-e2b-it-q4_0 bash scripts/ci/help-videos.sh seed help-seed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: help-seed
+          path: help-seed
+          include-hidden-files: true
+          retention-days: 3
+
+  record:
+    name: Record (${{ matrix.theme }})
+    needs: [plan, ui, engine, visit]
+    if: needs.plan.outputs.what == 'all'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [light, dark]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: help-engine, path: target/release }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: help-ui, path: apps/desktop/dist }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: help-seed, path: help-seed }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: UI
-        run: |
+      - run: |
+          chmod +x target/release/openbark
+          sudo apt-get update && sudo apt-get install -y libasound2t64 libgomp1
           corepack enable
           pnpm install --frozen-lockfile
-          pnpm --filter @openbark/desktop build
           (cd apps/desktop && npx playwright install --with-deps chromium)
-      - name: Record (light, then dark, each from fresh demo servers)
-        shell: bash
-        run: |
-          bin="$PWD/target/release/openbark"
-          ui="$PWD/apps/desktop/dist"
-          demo=/openbark-demo
-          sudo mkdir -p "$demo" && sudo chown "$(id -u):$(id -g)" "$demo"
-          start() {
-            local name=$1 port=$2
-            mkdir -p "$demo/$name/visits" "$demo/$name/templates" "$demo/$name/models"
-            touch "$demo/$name/OPENBARK-DEMO"
-            # Run from the demo folder, with every path in it (docs/guide/README.md).
-            # Only the server is backgrounded, so the saved pid is the server's.
-            (cd "$demo/$name" || exit 1
-              env OPENBARK_SESSIONS_DIR="$demo/$name/visits" OPENBARK_TEMPLATES_DIR="$demo/$name/templates" \
-              OPENBARK_USERS_FILE="$demo/$name/users.json" OPENBARK_LOCATIONS_FILE="$demo/$name/locations.json" \
-              OPENBARK_ENGINES_DIR="$demo/$name/engines" OPENBARK_CONNECTIONS_DIR="$demo/$name/connections" \
-              OPENBARK_MODELS_DIR="$demo/$name/models" OPENBARK_SYNC_SECRETS_DIR="$demo/$name/sync-secrets" \
-              OPENBARK_VOCAB="$demo/$name/vocab.tsv" OPENBARK_DATA_KEY="$(head -c 32 /dev/urandom | base64)" \
-              OPENBARK_SYNC_PREVIEW=1 OPENBARK_SYNC_INTERVAL_SECS=5 OPENBARK_LOG=info \
-              "$bin" serve --port "$port" --ui-dir "$ui" >> "$demo/$name.log" 2>&1 &
-              echo $! > "$demo/$name.pid")
-            for _ in $(seq 1 150); do curl -fs "http://127.0.0.1:$port/api/status" > /dev/null && return; sleep 0.2; done
-            echo "$name didn't start"; tail -50 "$demo/$name.log"; exit 1
-          }
-          # Wait until both servers have exited, so the next pass can't reach the old ones.
-          stop() {
-            for name in hub computer; do kill "$(cat "$demo/$name.pid")" 2>/dev/null || true; done
-            for name in hub computer; do
-              pid="$(cat "$demo/$name.pid" 2>/dev/null)"
-              for _ in $(seq 1 150); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
-              kill -9 "$pid" 2>/dev/null || true
-            done
-            # Nothing of this pass may still hold its ports or the hub's (47110).
-            pkill -9 -f "$bin serve" 2>/dev/null || true
-            sleep 1
-            mkdir -p "$PWD/target/help-videos-logs"
-            for name in hub computer; do cp "$demo/$name.log" "$PWD/target/help-videos-logs/$1-$name.log" 2>/dev/null || true; done
-            rm -rf "$demo"/hub "$demo"/computer "$demo"/*.log "$demo"/*.pid
-          }
-          # Each theme on its own ports as well: a server left over can't answer for a new one.
-          for pass in light:4318 dark:4328; do
-            theme=${pass%%:*} port=${pass##*:}
-            start hub "$port"
-            start computer "$((port + 1))"
-            if ! (cd apps/desktop && OPENBARK_URL=http://localhost:$port OPENBARK_SYNC_URL=http://localhost:$((port + 1)) \
-              HELP_THEME=$theme node e2e/help-videos.mjs sync); then
-              # What the hub and the joining computer said, for the artifact.
-              mkdir -p target/help-videos-logs
-              curl -s "http://127.0.0.1:$port/api/clinic-hub" > "target/help-videos-logs/$theme-hub-status.json" || true
-              curl -s "http://127.0.0.1:$((port + 1))/api/sync" > "target/help-videos-logs/$theme-computer-sync.json" || true
-              cat "target/help-videos-logs/$theme-hub-status.json"; echo
-              stop "$theme"; exit 1
-            fi
-            stop "$theme"
-          done
-      - name: Frames to check
-        if: always()
-        run: |
-          mkdir -p target/screenshots
-          cd apps/desktop
-          # A failed recording is checked frame by frame too (never committed).
-          for f in ../../target/help-video-failed/*.webm; do
-            [ -f "$f" ] && cp "$f" "public/help/failed-$(basename "$f")"
-          done
-          for id in $(cd public/help && ls sync*.webm failed-*.webm 2>/dev/null | sed 's/\.webm$//'); do
-            node e2e/frames.mjs "$id" 3 12 22 32 45 58 70 85 | tee -a "$GITHUB_STEP_SUMMARY"
-          done
-          ls -l public/help/*sync*.webm | tee -a "$GITHUB_STEP_SUMMARY" || true
+      - name: Record, each group from fresh demo servers
+        env:
+          GROUPS_WANTED: ${{ inputs.groups || 'make-template templates hub' }}
+          SEED_DIR: ${{ github.workspace }}/help-seed
+        run: bash scripts/ci/help-videos.sh record ${{ matrix.theme }} $GROUPS_WANTED
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          # Demo servers with no visits: nothing private exists on CI.
-          name: help-videos
+          # Demo servers with synthetic data: nothing private exists on CI.
+          name: help-raw-${{ matrix.theme }}
           path: |
-            apps/desktop/public/help/sync*.webm
-            target/screenshots
+            target/help-video-raw
             target/help-video-failed
+            target/help-videos-logs
+
+  encode:
+    name: Make the small files
+    needs: [plan, record]
+    if: ${{ !cancelled() && ((needs.plan.outputs.what == 'all' && needs.record.result == 'success') || contains(fromJSON('["encode", "reencode"]'), needs.plan.outputs.what)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: ffmpeg
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          ffmpeg -version | head -1
+          dpkg-query -W ffmpeg libvpx9
+      - name: The recordings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAW_RUN: ${{ inputs.raw_run || github.run_id }}
+          FROM_REF: ${{ inputs.from_ref }}
+        run: |
+          mkdir -p target/help-video-raw
+          if [ "${{ needs.plan.outputs.what }}" = reencode ]; then
+            git fetch -q --depth 1 origin "${FROM_REF:?}"
+            git archive FETCH_HEAD apps/desktop/public/help | tar -x -C target/help-video-raw --strip-components=4
+          else
+            for theme in light dark; do
+              gh run download "$RAW_RUN" -R "$GITHUB_REPOSITORY" -n "help-raw-$theme" -D "raw/$theme"
+              cp "raw/$theme"/help-video-raw/* target/help-video-raw/
+            done
+          fi
+          ls -l target/help-video-raw
+      - name: Encode
+        env:
+          TOPICS: ${{ inputs.topics }}
+          CRF: ${{ inputs.crf || '34' }}
+          FPS: ${{ inputs.fps || '25' }}
+        run: |
+          cd apps/desktop
+          node e2e/help-encode.mjs --crf "$CRF" --fps "$FPS" $TOPICS | tee -a "$GITHUB_STEP_SUMMARY"
+          cat src/help/videos.json
+          mkdir -p ../../target/help-out/help
+          for f in ../../target/help-video-raw/*.webm; do
+            name="$(basename "$f" .webm)"
+            if [ -z "$TOPICS" ] || [[ " $TOPICS " == *" ${name%-dark} "* ]]; then cp "public/help/$name.webm" ../../target/help-out/help/; fi
+          done
+          cp src/help/videos.json ../../target/help-out/
+          mv ../../target/help-video-frames ../../target/help-out/frames
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: help-videos
+          path: target/help-out
+
+  windows:
+    name: Plays in Edge and Chrome (Windows)
+    needs: plan
+    if: needs.plan.outputs.what == 'check'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Play every video
+        shell: bash
+        run: |
+          set -o pipefail
+          corepack enable
+          pnpm install --frozen-lockfile
+          cd apps/desktop
+          npx playwright install chromium
+          node e2e/help-play.mjs msedge chrome chromium | tee -a "$GITHUB_STEP_SUMMARY"
+
+  webkit:
+    name: Plays in WebKit (Mac and iPhone simulator)
+    needs: plan
+    if: needs.plan.outputs.what == 'check'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Play every video in WKWebView
+        run: |
+          code=0
+          bash scripts/ci/webkit-video/run.sh apps/desktop/public/help target/webkit-video || code=$?
+          cat target/webkit-video/*.md >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: help-webkit
+          path: target/webkit-video
+
+  app:
+    name: Help and Watch how in the app
+    needs: [plan, ui, engine]
+    if: needs.plan.outputs.what == 'check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: help-engine, path: target/release }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: help-ui, path: apps/desktop/dist }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Open it everywhere it's offered
+        shell: bash
+        run: |
+          chmod +x target/release/openbark
+          sudo apt-get update && sudo apt-get install -y libasound2t64 libgomp1
+          corepack enable
+          pnpm install --frozen-lockfile
+          (cd apps/desktop && npx playwright install --with-deps chromium)
+          bash scripts/ci/help-videos.sh check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: help-check
+          path: |
+            target/help-check
             target/help-videos-logs
