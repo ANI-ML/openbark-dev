@@ -1702,23 +1702,23 @@
       "items": [
         {
           "name": "In-app help videos",
-          "benefit": "Eight short videos of the real app show each main task, and they work offline.",
-          "detail": "Getting started, Patients and visits, Recording a consult, Reviewing and signing, Templates, Client documents and PDFs, Team and security, and Set up encrypted sync, each in a light and a dark version, with written steps in the app's language. The first seven were recorded on 2026-10-18 before Reprocess, the speech pack card and the progress boards were added, so those aren't shown yet.",
-          "evidence": "apps/desktop/public/help/*.webm (8 topics, light and dark; the light set 63,314,525 bytes); apps/desktop/src/screens/Help.tsx HELP_TOPICS",
+          "benefit": "Ten short videos of the real app show each main task, and they work offline.",
+          "detail": "Getting started, Patients and visits, Recording a consult, Reviewing and signing, Make your own template, Change and share templates, Client documents and PDFs, Team and security, Host at your clinic, Share visits between computers, each in a light and a dark version, with written steps in the app's language. The list says what each covers and how long it is. Watch how opens the right one from Templates, Encrypted sync and Clinic hub. Six were recorded in October 2026, before the app's new layout, so some of their screens look different.",
+          "evidence": "apps/desktop/public/help/*.webm (10 topics, light and dark; 26,728,405 bytes in all); apps/desktop/src/help/topics.ts; apps/desktop/src/help/videos.json; apps/desktop/src/components/WatchHow.tsx",
           "status": "shipped"
         },
         {
           "name": "Sync setup in Help and the iPhone walkthrough",
           "benefit": "Setting up the clinic hub and joining a phone or computer is shown step by step, in a video and in writing.",
-          "detail": "Help, Set up encrypted sync, has a recording of the real app making a computer the hub and a second computer joining it, with the steps written out in the app's language. The iPhone walkthrough's last screen gives the three steps and opens Encrypted sync.",
-          "evidence": "apps/desktop/src/screens/Help.tsx (sync topic); apps/desktop/e2e/help-videos.mjs (sync); .github/workflows/help-videos.yml; apps/desktop/src/components/PhoneWalkthrough.tsx; docs/guide/sync.md",
+          "detail": "Host at your clinic makes one computer the hub. Share visits between computers joins a second one, and a visit made on the first appears on it without its recording. Both are recordings of the real app, with the steps written out in the app's language. The iPhone walkthrough's last screen gives the three steps and opens Encrypted sync.",
+          "evidence": "apps/desktop/src/help/topics.ts (hub and sync topics); apps/desktop/e2e/help-videos.mjs (hub, sync); .github/workflows/help-videos.yml; apps/desktop/src/components/PhoneWalkthrough.tsx; docs/guide/sync.md",
           "status": "shipped"
         },
         {
           "name": "Videos recorded by driving the real app",
           "benefit": "The help shows the genuine product, and can be re-recorded whenever it changes.",
-          "detail": "A script drives the app against demo data with captions and a visible pointer, playing a test recording as the microphone. Another captures chosen frames to check the videos without a player.",
-          "evidence": "apps/desktop/e2e/help-videos.mjs; apps/desktop/e2e/frames.mjs",
+          "detail": "A script drives the app against demo data with captions and a visible pointer, playing a test recording as the microphone. Another makes the videos small and saves a frame from every caption, to check before they ship.",
+          "evidence": "apps/desktop/e2e/help-videos.mjs; apps/desktop/e2e/help-encode.mjs; .github/workflows/help-videos.yml",
           "status": "shipped"
         },
         {
@@ -1737,7 +1737,7 @@
         },
         {
           "name": "Updated videos for the newest features",
-          "benefit": "The help videos will show Reprocess, the speech pack and the progress boards.",
+          "benefit": "The six older help videos will show the app's new layout, Reprocess, the speech pack and the progress boards.",
           "detail": "The videos are recorded by a script, so they can be re-recorded on the current app.",
           "evidence": "apps/desktop/e2e/help-videos.mjs; commit history of apps/desktop/public/help",
           "status": "coming"
