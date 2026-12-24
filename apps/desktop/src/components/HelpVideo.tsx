@@ -203,7 +203,15 @@ export function HelpVideo({ id, title, seconds = 0 }: { id: string; title: strin
           }}
         />
         <span className="mono faint help-time">{`${clock(time)} / ${clock(duration)}`}</span>
-        <Button variant="ghost" size="compact" className="help-control" onClick={fullScreen} aria-label={t("Full screen")}>
+        <Button
+          variant="ghost"
+          size="compact"
+          className="help-control"
+          onClick={fullScreen}
+          // The iPhone's own player opens only once the video is in.
+          disabled={!loaded}
+          aria-label={t("Full screen")}
+        >
           <Maximize size={20} aria-hidden />
         </Button>
       </div>
