@@ -289,12 +289,6 @@ const SETUP = {
     });
     if (!details.ok) throw new Error(`demo owner's phone: ${details.status} ${await details.text()}`);
     await ctx.addInitScript(fakePhone);
-    // The phone page is shown in a frame here, which it refuses everywhere else.
-    await ctx.route("**/phone.html", async (route) => {
-      const page = await route.fetch();
-      const kept = Object.fromEntries(Object.entries(page.headers()).filter(([k]) => !/content-security-policy|x-frame-options/i.test(k)));
-      await route.fulfill({ response: page, headers: kept });
-    });
     await ctx.route("**/help-call/*.wav", (route) =>
       route.fulfill({ contentType: "audio/wav", body: readFileSync(`${process.env.CALL_DIR}/${new URL(route.request().url()).pathname.split("/").pop()}`) }),
     );
@@ -1227,6 +1221,8 @@ for (const id of wanted) {
     recordVideo: { dir: tmpDir, size },
     permissions: ["microphone", "clipboard-read", "clipboard-write"],
     acceptDownloads: true,
+    // The phone page is shown in a frame here, which it refuses everywhere else.
+    bypassCSP: id === "phone",
   });
   const member = SETUP[id] ? await SETUP[id](ctx) : null;
   // The demo server takes its throwaway key from OPENBARK_DATA_KEY, because
