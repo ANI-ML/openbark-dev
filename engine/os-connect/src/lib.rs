@@ -4,7 +4,8 @@
 //! OpenBark. This crate is the engine's side of that:
 //!
 //! - [`settings`]: the non-secret settings (account SID, API key SID, caller
-//!   ID, Bin URLs, TwiML App SID, this computer's name) and their checks;
+//!   ID, a changed number waiting for the Bin, Bin URLs, TwiML App SID, this
+//!   computer's name) and their checks;
 //! - [`secrets`]: the API key secret, kept in the OS keychain or, without
 //!   one, sealed under the local data key in `connections.bin` (ADR-0008);
 //! - [`store`]: where both are saved;
@@ -37,7 +38,7 @@ mod redaction_tests;
 mod test_support;
 
 pub use secrets::{Keychain, NoKeychain, OsKeychain, Secret, SecretId, SecretLocation, SecretStatus};
-pub use settings::TwilioSettings;
+pub use settings::{PendingCallerId, TwilioSettings};
 pub use store::{ConnectStore, DEFAULT_ANNOUNCEMENT, PhonePrefs, REMOVE_NOTE, Removed, TwilioCredentials};
 pub use token::{AccessToken, TOKEN_TTL_SECS, VoiceGrant};
 pub use twilio::TwilioClient;
@@ -83,6 +84,13 @@ pub enum ConnectError {
         "{0} isn't one of this Twilio account's numbers or verified caller IDs. Buy it or verify it in your Twilio console, or choose another."
     )]
     CallerIdNotInAccount(String),
+    /// Twilio wouldn't place the verification call for this key. Its docs
+    /// don't say whether a Standard key may ask for one, so the manual route
+    /// is always offered (ADR-0023, 2026-12-24).
+    #[error(
+        "Twilio didn't let this API key start the verification call. Verify the number in your Twilio console instead, under Phone Numbers > Verified Caller IDs, then choose Find my numbers."
+    )]
+    VerificationRefused,
     /// Twilio error 20404, or HTTP 404.
     #[error("Twilio couldn't find {0} in this account.")]
     NotFound(String),

@@ -82,6 +82,8 @@ export interface Settings {
    * it for the computer's default on its own (App.tsx).
    */
   noteModelChosenAt: string | null;
+  /** Computer: hide "Set up calls" on Patients and a patient's page while calling isn't set up (ADR-0023). */
+  hideCallSetup: boolean;
   /** The last speed check on this computer (ADR-0034), for Models and Record. */
   speedCheck: SavedSpeedCheck | null;
 }
@@ -143,6 +145,7 @@ const DEFAULTS: Settings = {
   setupCardDismissedAt: null,
   showSetup: null,
   noteModelChosenAt: null,
+  hideCallSetup: false,
   speedCheck: null,
 };
 

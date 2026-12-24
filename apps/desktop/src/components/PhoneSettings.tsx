@@ -1,18 +1,25 @@
 import { Button, Sheet, StatusDot } from "@openbark/ui";
-import { Copy, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../context";
 import * as engine from "../engine";
 import { useT } from "../i18n";
-import { formatPhone } from "../phone/format";
+import { formatPhone, toE164 } from "../phone/format";
+import { phoneState } from "./CallButton";
+import { CallerNameGuide } from "./CallerNameGuide";
+import { BinText, PendingNumber } from "./PhoneBin";
+import { PhoneNumberPicker, type ChosenNumber } from "./PhoneNumberPicker";
+import { TwilioLink } from "./TwilioLink";
 
 const DEFAULT_ANNOUNCEMENT =
   "This call is recorded for your pet's medical record. The recording stays at the clinic. Is that all right with you?";
 
 /**
  * Settings > Phone calls (ADR-0023, docs/plans/telephony.md "UI flows and
- * copy"): connect the clinic's own Twilio account, turn the phone on, and
- * set the announcement. Only a veterinarian changes these; anyone can call.
+ * copy"): what calling is and what it needs, connecting the clinic's own
+ * Twilio account, the number clients see (and the name, a guide), turning the
+ * phone on, and the announcement. Only a veterinarian changes these; anyone
+ * can call.
  */
 export function PhoneSettings() {
   const app = useApp();
@@ -20,6 +27,7 @@ export function PhoneSettings() {
   const [view, setView] = useState<engine.PhoneView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [changing, setChanging] = useState(false);
   const [checks, setChecks] = useState<engine.SetupCheck[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
@@ -54,6 +62,9 @@ export function PhoneSettings() {
     setError(null);
     try {
       setChecks(await engine.phoneCheck());
+      // The check may have learned where the number comes from. Only the view:
+      // an announcement being edited stays as it is.
+      await engine.phone().then(setView, () => {});
     } catch (e) {
       setError(t(e instanceof Error ? e.message : String(e)));
     } finally {
@@ -94,22 +105,7 @@ export function PhoneSettings() {
       {view === null ? (
         <div className="ob-skeleton" style={{ height: 80 }} />
       ) : !view.connected ? (
-        <div className="phone-card">
-          <h3 className="label">{t("Phone calls (Twilio)")}</h3>
-          <p className="small muted measure">
-            {t("Make calls here. Recorded calls are recorded on this computer and become visits.")}
-          </p>
-          {vet ? (
-            <div>
-              <Button variant="primary" onClick={() => setConnecting(true)}>
-                {t("Connect Twilio")}
-              </Button>
-            </div>
-          ) : (
-            <p className="small faint">{t("Only a veterinarian can connect accounts.")}</p>
-          )}
-          <p className="small faint measure">{t("Email through your own SendGrid account comes in a later release.")}</p>
-        </div>
+        <NotConnected vet={vet} onConnect={() => setConnecting(true)} />
       ) : (
         <>
           <div className="phone-card">
@@ -117,7 +113,14 @@ export function PhoneSettings() {
             <dl className="phone-facts">
               <div>
                 <dt className="small muted">{t("Caller ID")}</dt>
-                <dd className="mono">{formatPhone(tw?.caller_id)}</dd>
+                <dd>
+                  <span className="mono">{formatPhone(tw?.caller_id)}</span>
+                  {tw?.caller_id_kind && (
+                    <span className="small muted">
+                      {tw.caller_id_kind === "verified" ? t("Your verified number") : t("Twilio number")}
+                    </span>
+                  )}
+                </dd>
               </div>
               <div>
                 <dt className="small muted">{t("This computer")}</dt>
@@ -135,7 +138,27 @@ export function PhoneSettings() {
                 )}
               </p>
             )}
+            {vet && !tw?.pending_caller_id && (
+              <div className="phone-row">
+                <Button onClick={() => setChanging(true)}>{t("Change number")}</Button>
+              </div>
+            )}
           </div>
+          <p className="small muted measure">{t("Calling is still in testing. Try it on your own phones before you call clients.")}</p>
+          {/* The Change number sheet shows this itself while it's open. */}
+          {tw?.pending_caller_id && !changing && (
+            <PendingNumber
+              view={view}
+              vet={vet}
+              onChange={(v) => {
+                setView(v);
+                setChecks(null);
+              }}
+            />
+          )}
+          {!prefs?.enabled && (
+            <p className="ob-notice">{t("Twilio is connected, but the phone is off, so nobody can call from here yet.")}</p>
+          )}
           <label className="check">
             <input
               type="checkbox"
@@ -198,6 +221,12 @@ export function PhoneSettings() {
             </li>
             <li>{t("During a call, Twilio's calling software sends call-quality figures (no audio) to your Twilio account.")}</li>
           </ul>
+          {(tw?.pending_caller_id ?? tw?.caller_id) && (
+            <CallerNameGuide
+              number={tw?.pending_caller_id ?? tw?.caller_id ?? ""}
+              kind={tw?.pending_caller_id ? tw.pending_caller_id_kind : tw?.caller_id_kind}
+            />
+          )}
           {checks && (
             <ul className="phone-checks" aria-label={t("Check setup")}>
               {checks.map((c) => (
@@ -213,7 +242,7 @@ export function PhoneSettings() {
                 {checking ? t("Checking your Twilio account…") : t("Check setup")}
               </Button>
               <Button variant="ghost" onClick={() => setConnecting(true)}>
-                {t("Change")}
+                {t("Change key or Bin")}
               </Button>
               <Button variant="danger" onClick={() => setConfirmOff(true)}>
                 {t("Disconnect")}
@@ -239,6 +268,31 @@ export function PhoneSettings() {
           )}
         </>
       )}
+      {view && phoneState(view) !== "ready" && (
+        <div className="phone-part">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={app.settings.hideCallSetup}
+              onChange={(e) => app.setSettings({ hideCallSetup: e.target.checked })}
+            />
+            <span>{t("Don't show Set up calls")}</span>
+          </label>
+          <p className="small muted measure phone-helper">
+            {t("Hides the button on Patients and on a patient's page, on this computer.")}
+          </p>
+        </div>
+      )}
+      {changing && view && (
+        <ChangeNumberSheet
+          view={view}
+          onClose={() => setChanging(false)}
+          onChange={(v) => {
+            setView(v);
+            setChecks(null);
+          }}
+        />
+      )}
       {connecting && (
         <ConnectTwilioSheet
           current={view}
@@ -247,7 +301,12 @@ export function PhoneSettings() {
             setView(v);
             setScript(v.prefs.announcement);
             setChecks(null);
-            app.toast(t("Connected to Twilio. Calls show {number}.", { number: formatPhone(v.twilio?.caller_id) }));
+            const number = formatPhone(v.twilio?.caller_id);
+            app.toast(
+              v.twilio?.pending_caller_id
+                ? t("Connected to Twilio. Calls still show {number}.", { number })
+                : t("Connected to Twilio. Calls show {number}.", { number }),
+            );
           }}
         />
       )}
@@ -255,7 +314,159 @@ export function PhoneSettings() {
   );
 }
 
-/** Connect Twilio: the clinic's own account, key and Bin (ADR-0023 section 3). */
+/** Nothing connected yet: what calling gives, what it needs, and the steps. */
+function NotConnected({ vet, onConnect }: { vet: boolean; onConnect: () => void }) {
+  const t = useT();
+  return (
+    <div className="phone-card phone-intro measure">
+      <p>{t("Calls aren't set up on this computer yet.")}</p>
+      <h3 className="label">{t("What you get")}</h3>
+      <ul className="phone-notes small">
+        <li>{t("Call an owner from their pet's page or from a visit, with your clinic's number showing.")}</li>
+        <li>{t("Recorded calls are recorded on this computer and become visits, with a transcript and a Phone call note.")}</li>
+      </ul>
+      <h3 className="label">{t("What it needs")}</h3>
+      <ul className="phone-notes small">
+        <li>{t("Your clinic's own Twilio account, upgraded. A trial account can't connect calls through OpenBark.")}</li>
+        <li>{t("Your clinic pays Twilio directly, for each minute and for a number if you buy one.")}</li>
+        <li>{t("About 15 minutes of a veterinarian's time.")}</li>
+      </ul>
+      <TwilioLink page="twilio-pricing">{t("See Twilio's prices")}</TwilioLink>
+      <h3 className="label">{t("The steps")}</h3>
+      <ol className="phone-steps small">
+        <li>{t("Make an API key in Twilio and paste it here.")}</li>
+        <li>{t("Choose the number clients see: one from Twilio, or your clinic's own.")}</li>
+        <li>{t("Paste a short text from OpenBark into Twilio.")}</li>
+        <li>{t("Turn on the phone here, and call your own mobile to try it.")}</li>
+      </ol>
+      <p className="small muted">{t("Calling is still in testing. Try it on your own phones before you call clients.")}</p>
+      {vet ? (
+        <div>
+          <Button variant="primary" onClick={onConnect}>
+            {t("Connect Twilio")}
+          </Button>
+        </div>
+      ) : (
+        <p className="ob-notice">{t("Only a veterinarian can connect accounts.")}</p>
+      )}
+      <p className="small muted">{t("Email through your own SendGrid account comes in a later release.")}</p>
+    </div>
+  );
+}
+
+/**
+ * Change number, on a connected computer and without its key: choose the
+ * number, then put the new text in the Bin. Closing before the last step
+ * loses nothing: Settings keeps showing it until it's done.
+ */
+export function ChangeNumberSheet({
+  view,
+  onClose,
+  onChange,
+}: {
+  view: engine.PhoneView;
+  onClose: () => void;
+  onChange: (v: engine.PhoneView) => void;
+}) {
+  const t = useT();
+  const [chosen, setChosen] = useState<ChosenNumber | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const current = view.twilio?.caller_id;
+  const pending = Boolean(view.twilio?.pending_caller_id);
+  const same = chosen !== null && toE164(chosen.number) === current;
+
+  async function use() {
+    if (!chosen) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onChange(await engine.phoneChangeNumber(chosen.number));
+    } catch (e) {
+      setError(t(e instanceof Error ? e.message : String(e)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet label={t("Change number")} onClose={onClose} dismissible={!busy}>
+      {(close) => (
+        <div className="sheet-form">
+          <header className="sheet-head">
+            <h2>{t("Change number")}</h2>
+            <button type="button" className="icon-btn" aria-label={t("Close")} onClick={close} disabled={busy}>
+              <X size={20} aria-hidden />
+            </button>
+          </header>
+          <div className="sheet-body phone-connect">
+            {pending ? (
+              <PendingNumber
+                view={view}
+                vet
+                onChange={(v) => {
+                  onChange(v);
+                  close();
+                }}
+              />
+            ) : (
+              <>
+                <p>{t("Calls show {number} now.", { number: formatPhone(current) })}</p>
+                <PhoneNumberPicker canAsk value={chosen} onChange={setChosen} />
+                {same && <p className="small muted">{t("Calls already show this number.")}</p>}
+                {error && (
+                  <p className="ob-notice" data-tone="danger" role="alert">
+                    {error}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+          <footer className="sheet-foot phone-row">
+            {pending ? (
+              <Button variant="ghost" onClick={close}>
+                {t("Finish later")}
+              </Button>
+            ) : (
+              <>
+                <Button variant="primary" onClick={() => void use()} disabled={busy || !chosen || same}>
+                  {busy ? t("Checking your Twilio account…") : t("Use this number")}
+                </Button>
+                <Button variant="ghost" onClick={close} disabled={busy}>
+                  {t("Cancel")}
+                </Button>
+              </>
+            )}
+          </footer>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+/** The outgoing Bin's text for a number, or null until it's a full one. */
+function useBinText(number: string | null): string | null {
+  const [text, setText] = useState<{ number: string; bin: string } | null>(null);
+  useEffect(() => {
+    if (!number) return;
+    let live = true;
+    engine.phoneBin(number).then(
+      (bin) => live && setText({ number, bin }),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [number]);
+  // Never the text for another number than the one chosen.
+  return text && text.number === number ? text.bin : null;
+}
+
+/**
+ * Connect Twilio: the clinic's own account, key, number and Bin (ADR-0023
+ * section 3). On a connected computer it changes the key or the Bin; the
+ * number has its own sheet, so it's only shown here.
+ */
 export function ConnectTwilioSheet({
   current,
   onClose,
@@ -267,37 +478,39 @@ export function ConnectTwilioSheet({
 }) {
   const t = useT();
   const tw = current?.twilio;
-  const [form, setForm] = useState<engine.ConnectTwilio>({
+  const connected = Boolean(current?.connected && tw?.caller_id);
+  const [form, setForm] = useState({
     account_sid: tw?.account_sid ?? "",
     api_key_sid: tw?.api_key_sid ?? "",
     api_key_secret: "",
     computer_name: tw?.computer_name ?? "",
-    caller_id: tw?.caller_id ?? "",
     outgoing_bin_url: tw?.outgoing_bin_url ?? "",
   });
-  const [bin, setBin] = useState<string | null>(null);
-  const [binError, setBinError] = useState<string | null>(null);
+  // The number the Bin should have: one still waiting to be put there, or the current one.
+  const [chosen, setChosen] = useState<ChosenNumber | null>(() => {
+    const number = tw?.pending_caller_id ?? tw?.caller_id;
+    return number ? { number, kind: (tw?.pending_caller_id ? tw.pending_caller_id_kind : tw?.caller_id_kind) ?? null } : null;
+  });
+  const number = chosen ? toE164(chosen.number) : null;
+  const bin = useBinText(number);
+  /** The number in the text last copied: another one since means pasting again. */
+  const [copied, setCopied] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const set = (k: keyof engine.ConnectTwilio) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm({ ...form, [k]: e.target.value });
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
   const keepSecret = Boolean(tw && tw.api_key_sid === form.api_key_sid.trim());
-
-  async function showBin() {
-    setBinError(null);
-    try {
-      setBin(await engine.phoneBin(form.caller_id));
-    } catch (e) {
-      setBin(null);
-      setBinError(t(e instanceof Error ? e.message : String(e)));
-    }
-  }
+  const account = {
+    account_sid: form.account_sid,
+    api_key_sid: form.api_key_sid,
+    api_key_secret: form.api_key_secret,
+  };
+  const canAsk = Boolean(form.account_sid.trim() && form.api_key_sid.trim() && (form.api_key_secret.trim() || keepSecret));
 
   async function connect(close: () => void) {
     setBusy(true);
     setError(null);
     try {
-      const out = await engine.phoneConnect(form);
+      const out = await engine.phoneConnect({ ...form, caller_id: number ?? chosen?.number ?? "" });
       // The secret is with the engine now; the form forgets it.
       setForm((f) => ({ ...f, api_key_secret: "" }));
       onConnected(out.phone);
@@ -309,8 +522,9 @@ export function ConnectTwilioSheet({
     }
   }
 
+  const title = connected ? t("Change key or Bin") : t("Connect Twilio");
   return (
-    <Sheet label={t("Connect Twilio")} onClose={onClose} dismissible={!busy}>
+    <Sheet label={title} onClose={onClose} dismissible={!busy}>
       {(close) => (
         <form
           className="sheet-form"
@@ -320,104 +534,128 @@ export function ConnectTwilioSheet({
           }}
         >
           <header className="sheet-head">
-            <h2>{t("Connect Twilio")}</h2>
+            <h2>{title}</h2>
             <button type="button" className="icon-btn" aria-label={t("Close")} onClick={close} disabled={busy}>
               <X size={20} aria-hidden />
             </button>
           </header>
           <div className="sheet-body phone-connect">
-            <p className="small muted">
-              {t("About 15 minutes in your Twilio console. You pay Twilio directly; OpenBark only uses what you paste here.")}
-            </p>
-            <ol className="phone-steps small">
-              <li>{t("Upgrade your Twilio account (add a payment method). A trial account can't connect calls through OpenBark.")}</li>
-              <li>
-                {t(
-                  "Choose your caller ID: buy a Twilio number, or verify your clinic's number under Phone Numbers > Verified Caller IDs.",
-                )}
-              </li>
-              <li>{t("Limit where calls can go: Voice > Settings > Geo permissions. Turn on only the countries you call.")}</li>
-              <li>{t("Set a usage alert: Billing > Usage triggers.")}</li>
-              <li>
-                {t(
-                  "Make an API key for this computer: Account > API keys & tokens > Create API key, in the United States (US1) region, type Standard. Copy the SID and the secret now: Twilio shows the secret only once.",
-                )}
-              </li>
-              <li>
-                {t(
-                  "Make a TwiML Bin named OpenBark outgoing: TwiML Bins > Create. Paste the text from Show the Twilio text below, save, then copy the Bin's URL into this form.",
-                )}
-              </li>
-            </ol>
-            <label className="ob-field">
-              <span className="label">{t("Account SID")}</span>
-              <input className="ob-input mono" value={form.account_sid} onChange={set("account_sid")} autoComplete="off" spellCheck={false} />
-              <span className="ob-help">{t("On your Twilio console's home page. Starts with AC.")}</span>
-            </label>
-            <label className="ob-field">
-              <span className="label">{t("API key SID")}</span>
-              <input className="ob-input mono" value={form.api_key_sid} onChange={set("api_key_sid")} autoComplete="off" spellCheck={false} />
-              <span className="ob-help">{t("Starts with SK. Use a Standard key made for this computer.")}</span>
-            </label>
-            <label className="ob-field">
-              <span className="label">{t("API key secret")}</span>
-              <input
-                className="ob-input mono"
-                type="password"
-                value={form.api_key_secret}
-                onChange={set("api_key_secret")}
-                autoComplete="off"
-                placeholder={keepSecret ? current?.secret?.hint : undefined}
-              />
-              <span className="ob-help">
-                {keepSecret
-                  ? t("Leave empty to keep the saved secret.")
-                  : t("Kept in this computer's keychain. It's only sent to Twilio.")}
-              </span>
-            </label>
-            <label className="ob-field">
-              <span className="label">{t("This computer's name")}</span>
-              <input className="ob-input" value={form.computer_name} onChange={set("computer_name")} placeholder="front-desk" autoComplete="off" />
-              <span className="ob-help">{t("Use a place, not a person: \"front-desk\".")}</span>
-            </label>
-            <label className="ob-field">
-              <span className="label">{t("Caller ID")}</span>
-              <input className="ob-input mono" value={form.caller_id} onChange={set("caller_id")} placeholder="+1 555 555 0100" inputMode="tel" autoComplete="off" />
-              <span className="ob-help">{t("The number clients see: a number you bought from Twilio, or one you verified there.")}</span>
-            </label>
-            <div className="phone-row">
-              <Button size="compact" onClick={() => void showBin()} disabled={!form.caller_id.trim()}>
-                {t("Show the Twilio text")}
-              </Button>
-            </div>
-            {binError && <p className="small" role="alert">{binError}</p>}
-            {bin && (
-              <div className="phone-bin">
-                <p className="label">{t("Text for your TwiML Bin")}</p>
-                <p className="small muted">
-                  {t("Create a TwiML Bin in your Twilio console and paste this into it. Twilio has no way for OpenBark to do this for you.")}
-                </p>
-                <pre className="phone-bin-text mono">{bin}</pre>
-                <div className="phone-row">
-                  <Button size="compact" onClick={() => void navigator.clipboard.writeText(bin)}>
-                    <Copy size={16} aria-hidden />
-                    {t("Copy")}
-                  </Button>
-                </div>
-                <p className="small faint">{t("Neither text asks Twilio to record. Recording happens on this computer.")}</p>
-              </div>
+            {!connected && (
+              <p className="small muted">
+                {t("About 15 minutes in your Twilio console. You pay Twilio directly; OpenBark only uses what you paste here.")}
+              </p>
             )}
-            <label className="ob-field">
-              <span className="label">{t("Outgoing Bin URL")}</span>
-              <input
-                className="ob-input mono"
-                value={form.outgoing_bin_url}
-                onChange={set("outgoing_bin_url")}
-                placeholder="https://handler.twilio.com/twiml/EH…"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
+
+            <section className="phone-part" aria-labelledby="phone-step-key">
+              <h3 id="phone-step-key" className="label">
+                {t("1. Your account and key")}
+              </h3>
+              <ol className="phone-steps small">
+                <li>{t("Upgrade your Twilio account (add a payment method). A trial account can't connect calls through OpenBark.")}</li>
+                <li>
+                  {t(
+                    "Make an API key for this computer: Account > API keys & tokens > Create API key, in the United States (US1) region, type Standard. Copy the SID and the secret now: Twilio shows the secret only once.",
+                  )}
+                </li>
+              </ol>
+              <TwilioLink page="twilio-api-keys">{t("Open API keys in Twilio")}</TwilioLink>
+              <label className="ob-field">
+                <span className="label">{t("Account SID")}</span>
+                <input className="ob-input mono" value={form.account_sid} onChange={set("account_sid")} autoComplete="off" spellCheck={false} />
+                <span className="ob-help">{t("On your Twilio console's home page. Starts with AC.")}</span>
+              </label>
+              <label className="ob-field">
+                <span className="label">{t("API key SID")}</span>
+                <input className="ob-input mono" value={form.api_key_sid} onChange={set("api_key_sid")} autoComplete="off" spellCheck={false} />
+                <span className="ob-help">{t("Starts with SK. Use a Standard key made for this computer.")}</span>
+              </label>
+              <label className="ob-field">
+                <span className="label">{t("API key secret")}</span>
+                <input
+                  className="ob-input mono"
+                  type="password"
+                  value={form.api_key_secret}
+                  onChange={set("api_key_secret")}
+                  autoComplete="off"
+                  placeholder={keepSecret ? current?.secret?.hint : undefined}
+                />
+                <span className="ob-help">
+                  {keepSecret
+                    ? t("Leave empty to keep the saved secret.")
+                    : t("Kept in this computer's keychain. It's only sent to Twilio.")}
+                </span>
+              </label>
+              <label className="ob-field">
+                <span className="label">{t("This computer's name")}</span>
+                <input className="ob-input" value={form.computer_name} onChange={set("computer_name")} placeholder="front-desk" autoComplete="off" />
+                <span className="ob-help">{t("Use a place, not a person: \"front-desk\".")}</span>
+              </label>
+            </section>
+
+            <section className="phone-part" aria-labelledby="phone-step-number">
+              <h3 id="phone-step-number" className="label">
+                {t("2. The number clients see")}
+              </h3>
+              {connected ? (
+                <p className="small">
+                  {tw?.pending_caller_id
+                    ? t("Calls still show {old} until your Bin has {new}.", {
+                        old: formatPhone(tw.caller_id),
+                        new: formatPhone(tw.pending_caller_id),
+                      })
+                    : t("Calls show {number}. To change it, close this and choose Change number.", {
+                        number: formatPhone(tw?.caller_id),
+                      })}
+                </p>
+              ) : (
+                <PhoneNumberPicker account={account} canAsk={canAsk} value={chosen} onChange={setChosen} />
+              )}
+            </section>
+
+            <section className="phone-part" aria-labelledby="phone-step-bin">
+              <h3 id="phone-step-bin" className="label">
+                {t("3. The text Twilio follows")}
+              </h3>
+              <p className="small">
+                {t(
+                  "In Twilio, make a TwiML Bin named OpenBark outgoing, paste this text into it and save. Calls show the number in that text. OpenBark can't make the Bin or read it.",
+                )}
+              </p>
+              {bin ? (
+                <BinText text={bin} onCopied={() => setCopied(number)} />
+              ) : (
+                <p className="small muted">{t("Choose the number first. The text to paste shows here.")}</p>
+              )}
+              {copied && number && copied !== number && (
+                <p className="ob-notice" role="status">
+                  {t("You chose another number after copying. Copy the text again and replace what's in your Bin.")}
+                </p>
+              )}
+              <label className="ob-field">
+                <span className="label">{t("Outgoing Bin URL")}</span>
+                <input
+                  className="ob-input mono"
+                  value={form.outgoing_bin_url}
+                  onChange={set("outgoing_bin_url")}
+                  placeholder="https://handler.twilio.com/twiml/EH…"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <span className="ob-help">{t("Copy it from the Bin's own page once it's saved.")}</span>
+              </label>
+            </section>
+
+            {!connected && (
+              <section className="phone-part" aria-labelledby="phone-step-safe">
+                <h3 id="phone-step-safe" className="label">
+                  {t("4. Two limits worth setting in Twilio")}
+                </h3>
+                <ul className="phone-notes small">
+                  <li>{t("Limit where calls can go: Voice > Settings > Geo permissions. Turn on only the countries you call.")}</li>
+                  <li>{t("Set a usage alert: Billing > Usage triggers.")}</li>
+                </ul>
+              </section>
+            )}
             {error && (
               <p className="ob-notice" data-tone="danger" role="alert">
                 {error}

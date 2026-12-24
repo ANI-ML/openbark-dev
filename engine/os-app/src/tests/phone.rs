@@ -4,6 +4,7 @@
 //! tests never touch this computer's keychain.
 
 use os_connect::mock::fake::{FakeTwilio, sid};
+use os_connect::twilio::CallerIdKind;
 use os_connect::{NoKeychain, PhonePrefs};
 use os_engine::session::{CallDirection, CallInfo, ConsentOutcome};
 
@@ -258,6 +259,177 @@ fn check_setup_says_what_is_wrong_and_where() {
     assert_eq!(checks[0].ok, Some(false));
     assert!(checks[0].message.contains("make a new key"));
     assert!(!checks.iter().any(|c| c.id == "caller_id"));
+}
+
+// ---- choosing and changing the number (ADR-0023, 2026-12-24) -------------------
+
+const TWILIO_NUMBER: &str = "+15555550111";
+const NEW_NUMBER: &str = "+15555550142";
+
+/// The account typed in the Connect sheet, before anything is saved.
+fn typed_account(secret: &str) -> AccountRequest {
+    AccountRequest { account_sid: account(), api_key_sid: key(), api_key_secret: secret.into() }
+}
+
+fn verify(account: AccountRequest, number: &str, extension: &str) -> VerifyRequest {
+    VerifyRequest { account, number: number.into(), extension: extension.into() }
+}
+
+#[test]
+fn numbers_can_be_found_before_connecting_and_after_without_the_key() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, fake) = phone_app(tmp.path());
+    fake.state.lock().unwrap().numbers.push(TWILIO_NUMBER.into());
+    let numbers = |found: Vec<CallerIdOption>| -> Vec<(String, CallerIdKind)> {
+        found.into_iter().map(|o| (o.phone_number, o.kind)).collect()
+    };
+    let both = vec![
+        (TWILIO_NUMBER.to_string(), CallerIdKind::TwilioNumber),
+        (CALLER.to_string(), CallerIdKind::Verified),
+    ];
+    assert_eq!(numbers(app.phone_numbers(typed_account(SECRET), None).unwrap()), both);
+    assert!(!app.connect.settings_path().exists() && !app.connect.sealed_path().exists(), "nothing saved");
+    // Nothing typed and nothing connected; then a key with no secret.
+    assert!(fail(app.phone_numbers(AccountRequest::default(), None)).contains("isn't connected"));
+    assert!(fail(app.phone_numbers(typed_account(""), None)).contains("Paste the API key secret"));
+    let wrong = app.phone_numbers(typed_account("not-the-right-secret-000000"), None);
+    assert!(fail(wrong).contains("Twilio didn't accept this key"));
+    // Connected: the saved key is used.
+    app.phone_connect(request(SECRET), None).unwrap();
+    assert_eq!(numbers(app.phone_numbers(AccountRequest::default(), None).unwrap()), both);
+    assert_eq!(numbers(app.phone_numbers(typed_account(""), None).unwrap()), both);
+}
+
+#[test]
+fn the_clinics_own_number_is_verified_by_a_call_with_a_code() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, fake) = phone_app(tmp.path());
+    let started =
+        app.phone_verify_start(verify(typed_account(SECRET), "(555) 555-0142", "204"), None).unwrap();
+    assert_eq!(started.phone_number, NEW_NUMBER);
+    assert_eq!(started.code.as_deref(), Some(os_connect::mock::fake::VERIFY_CODE));
+    assert_eq!(started.ready, None);
+    assert_eq!(fake.state.lock().unwrap().verifications, [(NEW_NUMBER.to_string(), Some("204".to_string()))]);
+    // Not there until someone types the code, then it is.
+    let poll = || app.phone_verify_check(verify(typed_account(SECRET), NEW_NUMBER, ""), None).unwrap();
+    assert!(!poll() && !poll());
+    assert!(poll(), "verified once the code was typed");
+    // Asked again, it's ready: Twilio places no second call.
+    let again = app.phone_verify_start(verify(typed_account(SECRET), NEW_NUMBER, ""), None).unwrap();
+    assert_eq!((again.code, again.ready), (None, Some(CallerIdKind::Verified)));
+    assert_eq!(fake.state.lock().unwrap().verifications.len(), 1);
+    assert!(!app.connect.settings_path().exists(), "verifying saves nothing here");
+}
+
+#[test]
+fn a_refused_verification_points_to_the_twilio_console() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, fake) = phone_app(tmp.path());
+    fake.state.lock().unwrap().refuse_verification.push(NEW_NUMBER.into());
+    let e = fail(app.phone_verify_start(verify(typed_account(SECRET), NEW_NUMBER, ""), None));
+    assert!(
+        e.contains("Phone Numbers > Verified Caller IDs") && !e.contains("didn't accept this key"),
+        "{e}"
+    );
+    let e = fail(app.phone_verify_start(verify(typed_account(SECRET), NEW_NUMBER, "ext 4"), None));
+    assert!(e.contains("digits only"), "{e}");
+    assert!(
+        fail(app.phone_verify_start(verify(typed_account(SECRET), "555", ""), None)).contains("full phone")
+    );
+}
+
+#[test]
+fn a_changed_number_waits_until_the_clinic_updates_its_bin() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, fake) = phone_app(tmp.path());
+    assert!(app.phone_change_number(NEW_NUMBER, None).unwrap_err().0.contains("isn't connected"));
+    connected(&app, None);
+    fake.state.lock().unwrap().callers.push(NEW_NUMBER.into());
+    // A number the account doesn't have changes nothing.
+    let e = app.phone_change_number("+15555550199", None).unwrap_err();
+    assert!(e.0.contains("isn't one of this Twilio account's numbers"), "{}", e.0);
+
+    let view = app.phone_change_number("555-555-0142", None).unwrap();
+    let tw = view.twilio.as_ref().unwrap();
+    assert_eq!(tw.caller_id.as_deref(), Some(CALLER), "calls still show the old number");
+    assert_eq!(tw.pending_caller_id.as_deref(), Some(NEW_NUMBER));
+    assert_eq!(tw.pending_caller_id_kind, Some(CallerIdKind::Verified));
+    assert!(view.outgoing_bin.as_deref().unwrap().contains(NEW_NUMBER), "the text to paste has the new one");
+    assert!(view.ready, "calls still work");
+    // It's saved, so it's still waiting after a restart.
+    let reopened = ConnectStore::with_keychain(tmp.path().join("connections"), Box::new(NoKeychain));
+    assert_eq!(reopened.load_twilio().unwrap().unwrap().pending_caller_id.unwrap().number, NEW_NUMBER);
+    // Check setup says so too.
+    let checks = app.phone_check(None).unwrap();
+    let bin_check = checks.iter().find(|c| c.id == "bin").unwrap();
+    assert_eq!(bin_check.ok, Some(false));
+    assert!(bin_check.message.contains("still show the old number"));
+
+    // Changing the key or reconnecting doesn't lose it, or claim the new number.
+    let mut same_bin = request("");
+    same_bin.caller_id = NEW_NUMBER.into();
+    let tw = app.phone_connect(same_bin, None).unwrap().phone.twilio.unwrap();
+    assert_eq!((tw.caller_id.as_deref(), tw.pending_caller_id.as_deref()), (Some(CALLER), Some(NEW_NUMBER)));
+
+    // Confirming another number than the one waiting is refused.
+    assert!(app.phone_bin_updated(TWILIO_NUMBER, None).unwrap_err().0.contains("changed again"));
+    let tw = app.phone_bin_updated(NEW_NUMBER, None).unwrap().twilio.unwrap();
+    assert_eq!((tw.caller_id.as_deref(), tw.pending_caller_id), (Some(NEW_NUMBER), None));
+    assert_eq!(tw.caller_id_kind, Some(CallerIdKind::Verified));
+    assert!(!app.phone_check(None).unwrap().iter().any(|c| c.id == "bin"));
+}
+
+#[test]
+fn keeping_the_old_number_asks_twilio_nothing_and_a_new_bin_starts_clean() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, fake) = phone_app(tmp.path());
+    connected(&app, None);
+    fake.state.lock().unwrap().callers.push(NEW_NUMBER.into());
+    app.phone_change_number(NEW_NUMBER, None).unwrap();
+    let asked = fake.server.requests().len();
+    let tw = app.phone_change_number(CALLER, None).unwrap().twilio.unwrap();
+    assert_eq!((tw.caller_id.as_deref(), tw.pending_caller_id), (Some(CALLER), None));
+    assert_eq!(fake.server.requests().len(), asked, "no request");
+    // Another Bin is made with the text shown, so it has the number chosen.
+    let mut other_bin = request("");
+    other_bin.caller_id = NEW_NUMBER.into();
+    other_bin.outgoing_bin_url = format!("https://handler.twilio.com/twiml/{}", sid("EH", 8));
+    let tw = app.phone_connect(other_bin, None).unwrap().phone.twilio.unwrap();
+    assert_eq!((tw.caller_id.as_deref(), tw.pending_caller_id), (Some(NEW_NUMBER), None));
+}
+
+#[test]
+fn check_setup_learns_where_an_older_connections_number_comes_from() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, _fake) = phone_app(tmp.path());
+    connected(&app, None);
+    let mut old = app.connect.load_twilio().unwrap().unwrap();
+    old.caller_id_kind = None;
+    app.connect.save_twilio(old).unwrap();
+    assert_eq!(app.phone().unwrap().twilio.unwrap().caller_id_kind, None);
+    app.phone_check(None).unwrap();
+    assert_eq!(app.phone().unwrap().twilio.unwrap().caller_id_kind, Some(CallerIdKind::Verified));
+}
+
+#[test]
+fn only_a_veterinarian_chooses_the_number() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, fake) = phone_app(tmp.path());
+    let (dvm, rvt, desk) = team(&app);
+    connected(&app, Some(&dvm.id));
+    let asked = fake.server.requests().len();
+    for who in [&rvt, &desk] {
+        let by = Some(who.id.as_str());
+        let refused = [
+            fail(app.phone_numbers(AccountRequest::default(), by)),
+            fail(app.phone_verify_start(verify(AccountRequest::default(), NEW_NUMBER, ""), by)),
+            fail(app.phone_verify_check(verify(AccountRequest::default(), NEW_NUMBER, ""), by)),
+            fail(app.phone_change_number(NEW_NUMBER, by)),
+            fail(app.phone_bin_updated(NEW_NUMBER, by)),
+        ];
+        assert!(refused.iter().all(|e| e.contains("Only a veterinarian")), "{refused:?}");
+    }
+    assert_eq!(fake.server.requests().len(), asked, "nothing reached Twilio");
 }
 
 #[test]

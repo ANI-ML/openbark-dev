@@ -99,7 +99,7 @@ export function PatientDetail({ id }: { id: string }) {
               {t("Edit details")}
             </Button>
           )}
-          {p && <CallButton patientId={id} />}
+          {p && <CallButton patientId={id} offerSetup />}
           <Button variant="primary" onClick={() => app.navigate({ screen: "record", patient: id })} disabled={!p}>
             <Mic size={20} aria-hidden />
             {t("New visit")}

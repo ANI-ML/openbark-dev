@@ -13,7 +13,7 @@ The same walkthroughs are in the app under **Help** (on a phone, **Settings → 
 | 5 | [Client documents, PDF and copying](documents.md) | Discharge instructions, client summaries, PDFs, pasting into your PIMS |
 | 6 | [Team and security](team-and-security.md) | Team members and roles, encryption, the recovery key, moving computers |
 | 7 | [Models](models.md) | Choosing and downloading models, MLX on a Mac, gated models and tokens, adding and removing models |
-| 8 | [Phone calls](phone-and-email.md) | Calling clients through your clinic's own Twilio account, the announcement, and calls as visits |
+| 8 | [Phone calls](phone-and-email.md) | Calling clients through your clinic's own Twilio account, choosing the number they see, the announcement, and calls as visits |
 | 9 | [Encrypted sync](sync.md) | Preview: set up the clinic hub and join your iPhone and computers; transcripts and notes travel encrypted, recordings never leave the device that made them |
 | | [Languages](../languages.md) | The app's language, the note's language, and what to expect |
 | | [Troubleshooting](troubleshooting.md) | Common messages and what to do |

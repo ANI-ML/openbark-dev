@@ -39,7 +39,7 @@ export function Patients() {
       <header className="screen-head">
         <h1>{t("Patients")}</h1>
         <div className="head-actions">
-          <CallButton variant="ghost" label={t("Call a number")} />
+          <CallButton variant="ghost" label={t("Call a number")} offerSetup />
         </div>
       </header>
       <div className="patients-bar">

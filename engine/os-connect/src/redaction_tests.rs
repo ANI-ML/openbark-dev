@@ -41,6 +41,7 @@ fn the_secret_is_never_printed_logged_or_sent_anywhere_but_the_auth_header() {
 
     let mut seen: Vec<String> = Vec::new();
     let mut requests = Vec::new();
+    let mut private: Vec<String> = Vec::new();
     tracing::subscriber::with_default(subscriber, || {
         // Storage, with the keychain failing so the sealed file and its warning are used.
         let dir = tempfile::tempdir().unwrap();
@@ -110,6 +111,28 @@ fn the_secret_is_never_printed_logged_or_sent_anywhere_but_the_auth_header() {
         seen.push(format!("{e} {e:?}"));
         requests = server.requests();
 
+        // A verification call: the number and the code stay out of logs and debug output.
+        let fake = crate::mock::fake::FakeTwilio::start(
+            &creds.settings.account_sid,
+            &creds.settings.api_key_sid,
+            SECRET,
+            &[],
+        );
+        let client = TwilioClient::with_base_url(
+            &fake.server.base,
+            &creds.settings.account_sid,
+            &creds.settings.api_key_sid,
+            creds.secret.clone(),
+        )
+        .unwrap();
+        private.push(format!("{:?}", client.start_verification("+15555550142", Some("2041720417")).unwrap()));
+        for _ in 0..3 {
+            private.push(format!("{:?}", client.is_verified("+15555550142").unwrap()));
+        }
+        fake.state.lock().unwrap().refuse_verification.push("+15555550143".into());
+        let refused = client.start_verification("+15555550143", None).unwrap_err();
+        private.push(format!("{refused} {refused:?}"));
+
         // Disconnect.
         seen.push(format!("{:?}", store.remove_twilio()));
     });
@@ -118,7 +141,13 @@ fn the_secret_is_never_printed_logged_or_sent_anywhere_but_the_auth_header() {
     assert!(logs.contains("keychain unavailable"), "logs were captured: {logs}");
     assert!(logs.contains("twilio"), "request logs were captured: {logs}");
     assert!(!logs.contains(SECRET), "a log line holds the secret:\n{logs}");
-    for s in &seen {
+    assert!(logs.contains("OutgoingCallerIds.json"), "the verification request was logged: {logs}");
+    for text in private.iter().chain([&logs]) {
+        for hidden in ["5550142", "5550143", "2041720417", crate::mock::fake::VERIFY_CODE] {
+            assert!(!text.contains(hidden), "{hidden} was printed or logged: {text}");
+        }
+    }
+    for s in seen.iter().chain(&private) {
         assert!(!s.contains(SECRET), "printed the secret: {s}");
     }
     assert_eq!(requests.len(), 3, "check_key, the app lookup, end_call");

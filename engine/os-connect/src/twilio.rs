@@ -97,7 +97,7 @@ pub struct VerifiedCallerId {
 }
 
 /// Where a caller ID comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CallerIdKind {
     /// A number bought from Twilio: calls out, and later calls in.
@@ -114,6 +114,35 @@ pub struct CallerIdOption {
     pub friendly_name: String,
     pub kind: CallerIdKind,
 }
+
+/// What [`TwilioClient::start_verification`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verification {
+    /// Calls can already show this number; Twilio wasn't asked to call it.
+    Ready(CallerIdOption),
+    /// Twilio is calling it.
+    Calling(VerificationCall),
+}
+
+/// A verification call Twilio is placing: the person who answers types the
+/// code on their phone.
+#[derive(Clone, PartialEq, Eq)]
+pub struct VerificationCall {
+    pub phone_number: String,
+    /// Six digits, kept as text (they may start with 0).
+    pub code: String,
+}
+
+/// Never the number or the code: they don't belong in logs.
+impl fmt::Debug for VerificationCall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VerificationCall").finish_non_exhaustive()
+    }
+}
+
+/// How long Twilio waits before it calls, so the code is on screen when the
+/// phone rings (Twilio allows 0 to 60).
+const VERIFY_CALL_DELAY_SECS: &str = "5";
 
 /// What [`TwilioClient::connect_outgoing`] found and did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -328,6 +357,71 @@ impl TwilioClient {
             .into_iter()
             .find(|o| o.phone_number == number)
             .ok_or_else(|| ConnectError::CallerIdNotInAccount(number.to_string()))
+    }
+
+    /// Asks Twilio to call `number` so the clinic can prove it's theirs
+    /// (`POST OutgoingCallerIds.json`). Twilio reads its message in English and
+    /// the person who answers types the code. `extension` is dialled once the
+    /// call connects.
+    ///
+    /// The numbers are listed first: one that's ready gets no call, and it
+    /// proves the key works. So if Twilio then refuses the request, that's
+    /// about what the key may do, not a wrong key.
+    pub fn start_verification(
+        &self,
+        number: &str,
+        extension: Option<&str>,
+    ) -> Result<Verification, ConnectError> {
+        check_e164(number)?;
+        if let Some(ready) = self.caller_ids()?.into_iter().find(|o| o.phone_number == number) {
+            return Ok(Verification::Ready(ready));
+        }
+        let mut form = vec![("PhoneNumber", number), ("CallDelay", VERIFY_CALL_DELAY_SECS)];
+        if let Some(ext) = extension {
+            form.push(("Extension", ext));
+        }
+        let ready = |kind| {
+            Ok(Verification::Ready(CallerIdOption {
+                phone_number: number.to_string(),
+                friendly_name: String::new(),
+                kind,
+            }))
+        };
+        let reply: serde_json::Value =
+            match self.send_json(Method::POST, self.url("/OutgoingCallerIds.json"), &form, "") {
+                Ok(reply) => reply,
+                // https://www.twilio.com/docs/api/errors: 21450 is "already
+                // validated on your account", 21449 "already can be used for
+                // outgoing calls".
+                Err(ConnectError::Twilio { code: Some(21450), .. }) => return ready(CallerIdKind::Verified),
+                Err(ConnectError::Twilio { code: Some(21449), .. }) => {
+                    return ready(CallerIdKind::TwilioNumber);
+                }
+                Err(ConnectError::WrongKey)
+                | Err(ConnectError::Twilio { code: Some(20006 | 20403), .. })
+                | Err(ConnectError::Twilio { status: 401 | 403 | 405, .. }) => {
+                    return Err(ConnectError::VerificationRefused);
+                }
+                Err(ConnectError::Twilio { code: Some(13224 | 21211 | 21401 | 21421), .. }) => {
+                    return Err(ConnectError::Invalid(
+                        "Twilio can't call that number. Check it, with + and the country code.".into(),
+                    ));
+                }
+                Err(e) => return Err(e),
+            };
+        let code = match reply.get("validation_code") {
+            Some(serde_json::Value::String(s)) if !s.trim().is_empty() => s.trim().to_string(),
+            Some(serde_json::Value::Number(n)) => format!("{:0>6}", n.to_string()),
+            _ => return Err(ConnectError::BadResponse("the reply has no validation code".into())),
+        };
+        Ok(Verification::Calling(VerificationCall { phone_number: number.to_string(), code }))
+    }
+
+    /// Whether `number` is a verified caller ID now. Reads the whole list, so
+    /// the number is never part of an address.
+    pub fn is_verified(&self, number: &str) -> Result<bool, ConnectError> {
+        check_e164(number)?;
+        Ok(self.verified_caller_ids()?.iter().any(|v| v.phone_number == number))
     }
 
     /// One TwiML App, or `None` if it no longer exists.
@@ -646,6 +740,119 @@ mod tests {
         let e = c.verify_caller_id("+15555550199").unwrap_err();
         assert!(matches!(e, ConnectError::CallerIdNotInAccount(_)), "{e:?}");
         assert!(e.to_string().contains("+15555550199"));
+    }
+
+    /// An account with no numbers yet, whose verification request gets `reply`.
+    fn verifying(reply: Reply) -> MockServer {
+        MockServer::start(move |r| {
+            if r.method == "POST" {
+                reply.clone()
+            } else if r.target.contains("/IncomingPhoneNumbers.json") {
+                Reply::ok(r#"{"incoming_phone_numbers":[],"next_page_uri":null}"#.into())
+            } else {
+                Reply::ok(format!(
+                    r#"{{"outgoing_caller_ids":[{{"sid":"{VERIFIED2}","phone_number":"+15555550142","friendly_name":""}}],"next_page_uri":null}}"#
+                ))
+            }
+        })
+    }
+
+    fn validation(code: &str) -> Reply {
+        Reply::ok(format!(
+            r#"{{"account_sid":"{ACCOUNT}","call_sid":"{CA}","friendly_name":"(555) 555-0100","phone_number":"+15555550100","validation_code":{code}}}"#
+        ))
+    }
+
+    #[test]
+    fn a_verification_call_is_asked_for_with_its_code_and_extension() {
+        let server = verifying(validation("\"012345\""));
+        let Verification::Calling(call) =
+            client(&server).start_verification("+15555550100", Some("204")).unwrap()
+        else {
+            panic!("expected a call")
+        };
+        assert_eq!((call.phone_number.as_str(), call.code.as_str()), ("+15555550100", "012345"));
+        assert!(!format!("{call:?}").contains("012345") && !format!("{call:?}").contains("5550100"));
+        let reqs = server.requests();
+        let post = reqs.last().unwrap();
+        assert_eq!((post.method.as_str(), post.target.clone()), ("POST", acct("/OutgoingCallerIds.json")));
+        assert_eq!(post.body, "PhoneNumber=%2B15555550100&CallDelay=5&Extension=204");
+        assert_eq!(
+            reqs.iter().filter(|r| r.method == "POST").count(),
+            1,
+            "asked once, never again by itself"
+        );
+
+        // No extension, and a code sent as a number keeps its leading zero.
+        let server = verifying(validation("12345"));
+        let Verification::Calling(call) = client(&server).start_verification("+15555550100", None).unwrap()
+        else {
+            panic!("expected a call")
+        };
+        assert_eq!(call.code, "012345");
+        assert_eq!(server.requests().last().unwrap().body, "PhoneNumber=%2B15555550100&CallDelay=5");
+    }
+
+    #[test]
+    fn a_number_that_is_ready_gets_no_call() {
+        let server = verifying(validation("\"012345\""));
+        let c = client(&server);
+        let Verification::Ready(o) = c.start_verification("+15555550142", None).unwrap() else {
+            panic!("it's verified already")
+        };
+        assert_eq!(o.kind, CallerIdKind::Verified);
+        assert!(server.requests().iter().all(|r| r.method == "GET"), "Twilio wasn't asked to call");
+        // Twilio says so itself.
+        for (code, kind) in [(21450, CallerIdKind::Verified), (21449, CallerIdKind::TwilioNumber)] {
+            let server = verifying(err(400, code, "already"));
+            let Verification::Ready(o) = client(&server).start_verification("+15555550100", None).unwrap()
+            else {
+                panic!("{code} means it's ready")
+            };
+            assert_eq!(o.kind, kind);
+        }
+    }
+
+    #[test]
+    fn a_refused_verification_is_not_called_a_wrong_key() {
+        for reply in [
+            err(401, 20003, "Permission Denied"),
+            err(403, 20006, "Access Denied"),
+            err(403, 20403, "Forbidden"),
+            Reply::json(403, "{}".into()),
+        ] {
+            let server = verifying(reply);
+            let e = client(&server).start_verification("+15555550100", None).unwrap_err();
+            assert!(matches!(e, ConnectError::VerificationRefused), "{e:?}");
+            assert!(e.to_string().contains("Phone Numbers > Verified Caller IDs"));
+        }
+        // A key that's wrong fails at the list, before any request to call.
+        let server = MockServer::start(|_| err(401, 20003, "Authenticate"));
+        let e = client(&server).start_verification("+15555550100", None).unwrap_err();
+        assert!(matches!(e, ConnectError::WrongKey), "{e:?}");
+        assert!(server.requests().iter().all(|r| r.method == "GET"));
+        // Other causes keep their own words.
+        let server = verifying(err(400, 21215, "Geo permission"));
+        let e = client(&server).start_verification("+15555550100", None).unwrap_err();
+        assert!(matches!(e, ConnectError::GeoPermission), "{e:?}");
+        let server = verifying(err(400, 21211, "Invalid 'To' Phone Number"));
+        let e = client(&server).start_verification("+15555550100", None).unwrap_err();
+        assert!(e.to_string().starts_with("Twilio can't call that number."), "{e}");
+        let server = verifying(Reply::ok("{}".into()));
+        let e = client(&server).start_verification("+15555550100", None).unwrap_err();
+        assert!(matches!(e, ConnectError::BadResponse(_)), "{e:?}");
+        assert!(client(&server).start_verification("5550100", None).is_err(), "not a full number");
+    }
+
+    #[test]
+    fn polling_reads_the_list_and_never_puts_the_number_in_an_address() {
+        let server = verifying(validation("\"012345\""));
+        let c = client(&server);
+        assert!(!c.is_verified("+15555550100").unwrap());
+        assert!(c.is_verified("+15555550142").unwrap());
+        for r in server.requests() {
+            assert_eq!(r.target, format!("{}?PageSize=100", acct("/OutgoingCallerIds.json")));
+        }
     }
 
     #[test]
