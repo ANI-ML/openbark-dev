@@ -449,3 +449,52 @@ Built on the branch `feat/telephony`, tested on Windows against a local fake Twi
 - **Speaker labels** come from the channel: "Vet" (veterinarian), "Tech" (technician) or "Clinic" (reception, or no team), and "Client". The note model is told which speaker is which, as context entered by the clinic.
 - **Patient phone numbers**: the owner's phone only (stored in E.164, encrypted). The email field arrives with SendGrid.
 - **Not yet confirmed** (plan steps 1 and 2): the SDK in WebView2 and WKWebView, the remote AudioProcessor delivering sound rather than silence, a Bin as a TwiML App's Voice URL for outgoing calls, and a real call end to end.
+
+## Amendment (2026-12-24): finding calls, choosing the number, and the name clients see
+
+Calling was hard to find (nothing showed until Twilio was connected), and the caller ID was a typed box. What changes, all in setup; how a call works is unchanged, and calling is still in testing: no call has been made on a real Twilio account.
+
+### Finding it
+
+- Until calls can be made, **Patients** and a patient's page show a quiet **Set up calls** button (**Turn on calls** when Twilio is connected and the phone is off). A veterinarian goes to Settings > Phone calls; anyone else is told that a veterinarian sets it up. On the Linux desktop it points to web mode. Review is unchanged.
+- **Don't show Set up calls** in Settings > Phone calls hides the button on that computer. This narrows section 1, principle 1 ("nothing about phones appears until a clinic turns it on"): one button may show, and it can be hidden. Nothing connects anywhere until a veterinarian sets it up.
+- Never on the iPhone (section 14, decision of 2026-12-06).
+- Settings > Phone calls says what calling gives, what it needs and the steps before anything is connected. The last step of the computer's setup walkthrough mentions it in one line.
+
+### Choosing the number
+
+- **Find my numbers** lists the account's numbers that can make calls and its verified caller IDs, each labelled "Twilio number" or "Your verified number". Typing one still works.
+- **Use my clinic's own number** asks Twilio to call the number (`POST OutgoingCallerIds.json` with `PhoneNumber`, `CallDelay` of 5 seconds and an optional `Extension`), shows the 6-digit code to type on that phone, and reads the verified caller IDs every 4 seconds, for up to 3 minutes, until the number is there. The call is in English. OpenBark asks for a call only when someone presses the button. Cancelling stops the waiting; it can't stop a call Twilio has started. Source: https://www.twilio.com/docs/voice/api/outgoing-caller-ids
+- **Unconfirmed: whether a Standard API key may ask for that call.** Twilio's docs don't say. OpenBark lists the numbers first, which proves the key works, so a refusal is reported as a refusal and not as a wrong key, with the manual route: Phone Numbers > Verified Caller IDs in the console, then **Find my numbers**. To be settled on a real account.
+- A connected clinic changes the number without its key (**Change number**).
+
+### The number is in the Bin, and OpenBark can't read a Bin
+
+The outgoing Bin's text holds the caller ID (section 3). Before this amendment, changing the caller ID in OpenBark changed only what OpenBark said: Twilio went on using the number in the Bin.
+
+- A changed number is now saved as **waiting** (`pending_caller_id` in `connections.json`). Until it's confirmed, the settings, Check setup and every message say calls show the old number, and Settings shows the new text with **Copy** and **I've updated the Bin in Twilio**. It survives closing the sheet and restarting. **Keep** the old number drops it.
+- Reconnecting with the same Bin and another number waits in the same way. A different Bin URL is taken as a Bin made with the text shown.
+- What OpenBark shows as the caller ID is therefore what the clinic last confirmed, not something OpenBark has checked. Computers that share a Bin all show the number in it; each has its own setting in OpenBark.
+- Passing the caller ID as a parameter instead (`callerId="{{From}}"`) was considered. Twilio documents Bin templates only in the text of an element, not in attributes, so it isn't used.
+
+### The name clients see is a guide, not a setting
+
+OpenBark can't set a caller name, so it doesn't offer a field that seems to. It says what applies to the number chosen, from where it comes from and its country (area codes from NANPA's report of 2026-12-24; an unlisted code shows each case):
+
+| Number | What the guide says | Source |
+|---|---|---|
+| US number bought from Twilio | Caller name registration (CNAM) in Trust Hub: free to register, US numbers only, not toll-free. Needs a Business Profile with an EIN or DUNS number, and Twilio's approval; then 48 to 72 hours to spread. Shows on landlines; on mobiles only where the carrier offers it and the person opted in. Then set the number's Caller Name Lookup to Enabled; Twilio charges for lookups | https://www.twilio.com/docs/trust-hub/registrations/cnam, https://www.twilio.com/docs/voice/brand-your-calls-using-cnam |
+| Canadian number bought from Twilio | Twilio can't register a caller name for it. Branded Calling is a public beta in Canada: up to 32 letters and numbers, with a signed letter of authorization | https://www.twilio.com/docs/voice/brand-your-calls-using-cnam, https://www.twilio.com/docs/voice/branded-calling/non-us-basic |
+| The clinic's own verified number | Any name comes from the clinic's phone company. **Unconfirmed: whether it shows on calls made through Twilio** | None found |
+
+- For a US number there is a checker for the format: at most 15 characters, starting with a letter, only letters, numbers, periods, commas and spaces. It runs on the computer and sends nothing. It can't tell whether Twilio will find the name too general (a city, for example) or unlike the registered business (error 11007), and says so.
+- Twilio's "friendly name" is a label in the console. The guide says clients never see it.
+- "Open in Twilio" links go to a fixed list of Twilio pages (`os_app::links::TWILIO_PAGES`), opened in the default browser.
+
+### To confirm on a real account
+
+1. Whether a Standard key may start a verification call, and what Twilio answers if not.
+2. That a verified number appears in the list soon after the code is typed, and that extensions work with a clinic's phone system.
+3. That calls show the new number once the Bin's text is replaced.
+4. Whether the clinic's own caller name shows on calls made through Twilio.
+5. That the console links open the pages they name.

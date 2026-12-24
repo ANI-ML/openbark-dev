@@ -1,5 +1,5 @@
 import { Button } from "@openbark/ui";
-import { ClipboardCheck, Download, Gauge, Lock, Mic, Square, UsersRound } from "lucide-react";
+import { ClipboardCheck, Download, Gauge, Lock, Mic, Phone, Square, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fmtBytes, useApp } from "../context";
 import * as engine from "../engine";
@@ -547,6 +547,15 @@ export function SetupWalkthrough({ mode }: { mode: SetupMode }) {
                 {t("Review every draft before you sign it. OpenBark checks each number against the recording, but you sign the record.")}
               </span>
             </li>
+            {/* Not on the iPhone, which makes no calls (ADR-0023, 2026-12-06). */}
+            {!isIos(status) && (
+              <li>
+                <Phone size={20} aria-hidden />
+                <span>
+                  {t("Phone calls: OpenBark can call clients through your clinic's own Twilio account. Set it up any time in Settings, Phone calls.")}
+                </span>
+              </li>
+            )}
           </ul>
         )}
       </div>

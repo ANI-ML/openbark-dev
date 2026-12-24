@@ -8,6 +8,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { recordInBrowser } from "./mic/browser";
 import type { MicHealth, MicQuality } from "./mic/health";
+import type { TwilioPage } from "./phone/twilioPages";
 
 export interface Hint {
   heard: string;
@@ -2027,7 +2028,11 @@ export const canReveal = isDesktop && !isPhoneShell;
 export const reveal = (path: string) => revealItemInDir(path);
 
 /** A web page the desktop opens in the default browser (os_app::links). */
-export type WebPage = { page: "nvidia-licence" } | { page: "hf-tokens" } | { page: "hf-repo"; repo: string };
+export type WebPage =
+  | { page: "nvidia-licence" }
+  | { page: "hf-tokens" }
+  | { page: "hf-repo"; repo: string }
+  | { page: TwilioPage };
 /**
  * Open a web page in the default browser, on the desktop: the main window
  * names the page and the engine builds the address, because the window has
@@ -2399,13 +2404,45 @@ export interface SecretStatus {
   warning?: string | null;
 }
 
+/** Bought from Twilio, or the clinic's own number verified there. */
+export type CallerIdKind = "twilio_number" | "verified";
+
+/** A number this Twilio account's calls can show. */
+export interface CallerIdOption {
+  phone_number: string;
+  friendly_name: string;
+  kind: CallerIdKind;
+}
+
+/** The account as typed in Connect Twilio; left out, the connected one is used. */
+export interface TwilioAccount {
+  account_sid: string;
+  api_key_sid: string;
+  /** Empty keeps the secret already saved for the same key. */
+  api_key_secret: string;
+}
+
+/** What Twilio said when asked to call the clinic's own number. */
+export interface VerifyStarted {
+  phone_number: string;
+  /** Six digits to type on the phone; null when no call was needed. */
+  code: string | null;
+  /** Set when calls can already show this number. */
+  ready: CallerIdKind | null;
+}
+
 export interface TwilioView {
   account_sid: string;
   api_key_hint: string;
   api_key_sid: string;
   computer_name: string;
   identity: string;
+  /** The number calls show: the one the clinic last said is in its Bin. */
   caller_id?: string | null;
+  caller_id_kind?: CallerIdKind | null;
+  /** A number chosen since. Calls don't show it until the clinic's Bin has it. */
+  pending_caller_id?: string | null;
+  pending_caller_id_kind?: CallerIdKind | null;
   outgoing_bin_url?: string | null;
   twiml_app_sid?: string | null;
 }
@@ -2419,6 +2456,7 @@ export interface PhoneView {
   ready: boolean;
   /** The Linux desktop app can't make calls (web mode can). */
   linux: boolean;
+  /** The text the clinic's Bin should have (with the pending number, if there is one). */
   outgoing_bin: string | null;
 }
 
@@ -2433,7 +2471,7 @@ export interface ConnectTwilio {
 }
 
 export interface SetupCheck {
-  id: "key" | "caller_id" | "twiml_app" | "phone_on" | "trial";
+  id: "key" | "caller_id" | "bin" | "twiml_app" | "phone_on" | "trial";
   ok: boolean | null;
   message: string;
 }
@@ -2472,6 +2510,32 @@ export const phoneCheck = () =>
   isDesktop
     ? invoke<SetupCheck[]>("phone_check", { by: actor })
     : api<SetupCheck[]>("/api/phone/check", post({ by: actor }));
+
+/** Find my numbers: what this Twilio account's calls can show (network.md R9). */
+export const phoneNumbers = (account?: TwilioAccount) =>
+  isDesktop
+    ? invoke<CallerIdOption[]>("phone_numbers", { account: account ?? {}, by: actor })
+    : api<CallerIdOption[]>("/api/phone/numbers", post({ ...account, by: actor }));
+/** Twilio calls the number; the reply has the code to type on that phone. */
+export const phoneVerify = (account: TwilioAccount | undefined, number: string, extension: string) =>
+  isDesktop
+    ? invoke<VerifyStarted>("phone_verify", { request: { ...account, number, extension }, by: actor })
+    : api<VerifyStarted>("/api/phone/verify", post({ ...account, number, extension, by: actor }));
+/** Whether that number is verified yet. */
+export const phoneVerifyCheck = (account: TwilioAccount | undefined, number: string) =>
+  isDesktop
+    ? invoke<boolean>("phone_verify_check", { request: { ...account, number }, by: actor })
+    : api<{ verified: boolean }>("/api/phone/verify/check", post({ ...account, number, by: actor })).then((r) => r.verified);
+/** Choose another number. It waits (`pending_caller_id`) until the Bin is updated. */
+export const phoneChangeNumber = (number: string) =>
+  isDesktop
+    ? invoke<PhoneView>("phone_change_number", { number, by: actor })
+    : api<PhoneView>("/api/phone/number", post({ number, by: actor }));
+/** The clinic says its Bin has the number that was waiting. */
+export const phoneBinUpdated = (number: string) =>
+  isDesktop
+    ? invoke<PhoneView>("phone_bin_updated", { number, by: actor })
+    : api<PhoneView>("/api/phone/bin-updated", post({ number, by: actor }));
 
 /** The phone page's channel to the main window in web mode (same origin). */
 export const PHONE_CHANNEL = "openbark-phone";
