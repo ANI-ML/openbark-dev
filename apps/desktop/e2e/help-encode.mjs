@@ -1,7 +1,7 @@
 // Make the small Help videos the app ships from the recordings, and list them
 // for the app: public/help/<topic>[-dark].webm and src/help/videos.json.
 //
-//   node e2e/help-encode.mjs [--from <folder>] [--out <folder>] [--crf 34] [--fps 25] [topic ...]
+//   node e2e/help-encode.mjs [--from <folder>] [--out <folder>] [--crf 36] [--fps 25] [topic ...]
 //
 // --from (default target/help-video-raw) holds <topic>[-dark].webm and, from
 // e2e/help-videos.mjs, <topic>[-dark].json with the time of every caption: the
@@ -28,7 +28,7 @@ const option = (name, fallback) => {
 const from = resolve(option("from", "../../target/help-video-raw"));
 const out = resolve(option("out", "public/help"));
 const frames = resolve(option("frames", "../../target/help-video-frames"));
-const crf = option("crf", "34");
+const crf = option("crf", "36");
 const fps = option("fps", "25");
 const manifest = resolve("src/help/videos.json");
 mkdirSync(out, { recursive: true });

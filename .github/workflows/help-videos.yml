@@ -45,7 +45,7 @@ on:
       crf:
         description: "encode, reencode: quality (lower is sharper and larger)"
         type: string
-        default: "34"
+        default: "36"
       fps:
         description: "encode, reencode: frames a second"
         type: string
@@ -267,7 +267,7 @@ jobs:
       - name: Encode
         env:
           TOPICS: ${{ inputs.topics }}
-          CRF: ${{ inputs.crf || '34' }}
+          CRF: ${{ inputs.crf || '36' }}
           FPS: ${{ inputs.fps || '25' }}
         run: |
           cd apps/desktop

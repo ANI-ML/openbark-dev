@@ -230,7 +230,7 @@ export function PhoneWalkthrough({ onDone }: { onDone?: () => void } = {}) {
                 )}
               </span>
             </p>
-            {/* How to set it up, in three steps (Help, Set up encrypted sync, has the rest). */}
+            {/* How to set it up, in three steps (Help, Share visits between computers, has the rest). */}
             <ol className="help-steps walkthrough-sync-steps">
               <li>{t("On the clinic computer: Settings, Clinic hub. Turn it on and choose New join code.")}</li>
               <li>{t("On this iPhone, on the clinic's Wi-Fi: Settings, Encrypted sync, Join your clinic hub. Type the code, the address and the certificate check.")}</li>
