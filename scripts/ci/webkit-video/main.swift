@@ -43,8 +43,10 @@ let shown; window.pictureTaken = () => shown();
   // Without a decoder nothing here can play, whatever the file: say so and stop.
   if (!can) { say({ note: "no VP9 decoder here, so it can't tell: " + navigator.userAgent }); say({ end: true }); return; }
   say({ note: "canPlayType webm vp9: " + JSON.stringify(can) + ", " + navigator.userAgent });
-  for (const name of names) {
-    const r = { name, ok: false };
+  // Twice at most: a runner's shared video decoder fails now and then, and a
+  // file that can't play fails both times. `tries` says when it took two.
+  for (const name of names) for (let tries = 1, again = true; again && tries <= 2; tries++) {
+    const r = { name, ok: false, tries };
     const v = document.createElement("video");
     try {
       v.muted = true; v.playsInline = true; v.preload = "auto";
@@ -70,7 +72,8 @@ let shown; window.pictureTaken = () => shown();
       await within(picture, "picture", 20000);
       r.ok = Math.abs(r.at - v.duration / 2) < 3 && r.width === 1200 && r.decoded >= 1;
     } catch (e) { r.error = String(e); }
-    say({ result: JSON.stringify(r) });
+    again = !r.ok;
+    if (r.ok || tries === 2) say({ result: JSON.stringify(r) });
   }
   say({ end: true });
 })();

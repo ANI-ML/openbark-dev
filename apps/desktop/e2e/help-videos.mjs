@@ -989,7 +989,7 @@ const TOPICS = {
     /** Open Settings, <section> on one of the two computers, and say which one it is. */
     const open = async (server, name, section) => {
       await clear();
-      await page.goto(server);
+      await page.goto(`${server}/#/visits`);
       await where(name);
       await click(page.locator('.nav-item[data-nav="settings"]'));
       await click(settingsRow(page, section));
