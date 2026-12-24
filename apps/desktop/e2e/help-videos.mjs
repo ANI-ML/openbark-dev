@@ -289,6 +289,15 @@ const SETUP = {
     });
     if (!details.ok) throw new Error(`demo owner's phone: ${details.status} ${await details.text()}`);
     await ctx.addInitScript(fakePhone);
+    // The demo keeps the made-up secret in its own folder, never in a real
+    // keychain. Show the card as an installed app shows it, as for the
+    // Encryption card below.
+    await ctx.route(/\/api\/phone(\/(connect|prefs))?$/, async (route) => {
+      const res = await route.fetch();
+      const body = await res.json().catch(() => null);
+      for (const view of [body, body?.phone]) if (view?.secret?.location === "sealed_file") view.secret.location = "keychain";
+      await route.fulfill(body ? { response: res, json: body } : { response: res });
+    });
     await ctx.route("**/help-call/*.wav", (route) =>
       route.fulfill({ contentType: "audio/wav", body: readFileSync(`${process.env.CALL_DIR}/${new URL(route.request().url()).pathname.split("/").pop()}`) }),
     );
@@ -1171,6 +1180,8 @@ const TOPICS = {
     await clear();
     await click(yes);
     await caption("The recording is made and kept on this computer. OpenBark never asks Twilio to record.", 4200);
+    await point(phone.getByRole("button", { name: "Mute" }));
+    await caption("Mute, Hold and Keypad are here while you talk.", 2800);
     await clear();
     // Until the made-up call has been heard to its end.
     await phone.locator("body").evaluate(

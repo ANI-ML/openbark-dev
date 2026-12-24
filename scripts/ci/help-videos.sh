@@ -127,7 +127,7 @@ with wave.open(src + ".wav") as w:
     data = w.readframes(w.getnframes())
 sides = {"dvm": bytearray(), "client": bytearray()}
 for i, line in enumerate(json.load(open(src + ".ref.json", encoding="utf-8"))):
-    if i in (2, 3):  # the examination: not said on a phone
+    if i not in (0, 1, 6, 7):  # the examination isn't said on a phone, and short is enough
         continue
     said = data[int(line["start"] * rate) * width:int(line["end"] * rate) * width]
     for who, side in sides.items():
