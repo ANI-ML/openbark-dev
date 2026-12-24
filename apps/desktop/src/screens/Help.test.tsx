@@ -107,8 +107,22 @@ describe("Help videos follow the theme", () => {
 });
 
 describe("Playing a video", () => {
+  // jsdom plays nothing, and says so.
+  const canPlay = (answer: CanPlayTypeResult) => vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue(answer);
+  afterEach(() => vi.restoreAllMocks());
+
+  it("says at once that it can't on a device without a decoder, and keeps the steps", () => {
+    systemDark(false);
+    canPlay("");
+    const { getAllByRole, getByText } = show();
+    fireEvent.click(getAllByRole("button", { name: "Play video" })[0]!);
+    expect(getByText("This video can't play here. The steps below cover the same things.")).toBeTruthy();
+    expect(getByText(/Read the consent notice and accept it/)).toBeTruthy();
+  });
+
   it("reads the whole file first, so the scrub bar works where parts of files can't be asked for", async () => {
     systemDark(false);
+    canPlay("probably");
     const get = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
     vi.stubGlobal("fetch", get);
     const made = vi.fn(() => "blob:help");
@@ -128,6 +142,7 @@ describe("Playing a video", () => {
 
   it("tries the file itself when it can't be read into memory", async () => {
     systemDark(false);
+    canPlay("probably");
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("not here")));
     const playing = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     const { container, getAllByRole } = show();

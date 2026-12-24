@@ -30,6 +30,9 @@ function useDarkTheme(): boolean {
   return dark;
 }
 
+/** What the recordings are (e2e/help-encode.mjs). */
+const TYPE = 'video/webm; codecs="vp9"';
+
 /** iPhone web views have no element full screen, only the video's own player. */
 type IosVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
 
@@ -66,6 +69,12 @@ export function HelpVideo({ id, title, seconds = 0 }: { id: string; title: strin
 
   const start = () => void video.current?.play()?.catch(() => {});
   const play = () => {
+    // "" is a plain no: some iPhones have no decoder for these. Playing one
+    // would then wait for ever, without an error.
+    if (video.current?.canPlayType(TYPE) === "") {
+      setFailed(true);
+      return;
+    }
     wanted.current = true;
     if (file) start();
     else read();

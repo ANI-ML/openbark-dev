@@ -14,6 +14,10 @@ report() { # report <name> <result.json>
 import json, sys
 r = json.load(open(sys.argv[2]))
 print(f"### WebKit on {sys.argv[1]}\n\n{r['note'][0]}\n")
+if r["done"] and r["note"][0].startswith("no VP9 decoder"):
+    # Simulators may have none where the phones they stand for do.
+    print("Nothing could be tried here. Check on a real device.\n")
+    sys.exit(0)
 bad = [x for x in r["results"] if not x["ok"]]
 for x in r["results"]:
     print(f"- {'plays' if x['ok'] else 'FAILS'}: {json.dumps(x)}")

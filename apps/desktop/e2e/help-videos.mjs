@@ -1330,4 +1330,5 @@ for (const id of wanted) {
 }
 await browser.close();
 rmSync(tmpDir, { recursive: true, force: true });
-if (failures) process.exit(1);
+// At once: the phone topic's made-up Twilio account would keep this waiting.
+process.exit(failures ? 1 : 0);
