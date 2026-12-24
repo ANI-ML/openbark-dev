@@ -1,42 +1,42 @@
 {
   "product": "OpenBark",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "published": true,
-  "date": "2026-12-14",
-  "download_base": "https://github.com/ANI-ML/openbark-releases/releases/download/v0.2.7",
-  "all": "https://github.com/ANI-ML/openbark-releases/releases/tag/v0.2.7",
-  "notes": "https://github.com/ANI-ML/openbark-releases/releases/tag/v0.2.7",
+  "date": "2026-12-24",
+  "download_base": "https://github.com/ANI-ML/openbark-releases/releases/download/v0.2.8",
+  "all": "https://github.com/ANI-ML/openbark-releases/releases/tag/v0.2.8",
+  "notes": "https://github.com/ANI-ML/openbark-releases/releases/tag/v0.2.8",
   "app_store": null,
   "files": {
     "windows": [
       {
         "label": "Windows setup (.exe)",
         "name": "OpenBark-Setup.exe",
-        "size": "148 MB"
+        "size": "51 MB"
       }
     ],
     "mac": [
       {
         "label": "Disk image (.dmg)",
         "name": "OpenBark.dmg",
-        "size": "151 MB"
+        "size": "54 MB"
       }
     ],
     "linux": [
       {
         "label": "Any distribution (AppImage)",
         "name": "OpenBark.AppImage",
-        "size": "240 MB"
+        "size": "144 MB"
       },
       {
         "label": "Fedora (.rpm)",
         "name": "openbark.x86_64.rpm",
-        "size": "166 MB"
+        "size": "70 MB"
       },
       {
         "label": "Ubuntu, Debian (.deb)",
         "name": "openbark_amd64.deb",
-        "size": "166 MB"
+        "size": "70 MB"
       }
     ]
   }
