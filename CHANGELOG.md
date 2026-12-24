@@ -2,9 +2,21 @@
 
 All notable changes to OpenBark, newest first. Generated from `website/content/history.json` by `scripts/website-build.py`; edit that file, not this one. The same history is on the website's Version history page.
 
-## 0.2.7 (beta)
+## 0.2.8 (beta)
 
 ### Beta: Ready for clinics to try
+
+#### 2026-12-24: Phone calls are easier to set up, and new walkthrough videos
+
+Set up calls is on Patients and each patient's page, you choose the number clients see, and Watch how opens a short video beside templates, the clinic hub, encrypted sync and phone calls.
+
+- Set up calls, on Patients and on each patient's page, opens the Twilio setup on a computer: what you get, what it needs and the steps. A setting hides it. Calling is still in testing.
+- Choose the number clients see from the numbers in your clinic's Twilio account, or use your clinic's own number: Twilio calls it, and you type the code OpenBark shows.
+- After you change the number, OpenBark says calls still show the old one until you've updated the text in Twilio. Before, it showed the new number straight away.
+- A guide to the name clients see when you call, for your type of number, with links to the right Twilio pages.
+- Watch how, on Templates, Clinic hub, Encrypted sync and Phone calls, opens the right video and its written steps over the screen you're on.
+- New videos: make your own template, host at your clinic with the clinic hub, share visits between computers, and phone calls. Changing and sharing templates is recorded again.
+- The Help videos take about 30 MB in the app instead of 126 MB.
 
 #### 2026-12-14: Faster iPhone start-up, and the speaker model downloads again
 

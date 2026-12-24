@@ -1,6 +1,6 @@
 {
   "_about": "Version history shown on history.html and written to CHANGELOG.md by scripts/website-build.py. Major changes only, newest first: a handful of items per milestone, each one a change a clinic would notice. Items marked 'testing' are built but not yet proven on real devices.",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "stage": "Beta",
   "next": [
     {"text": "OpenBark for iPhone on the App Store, after testing on real phones in clinics."},
@@ -15,6 +15,20 @@
       "name": "Beta",
       "tagline": "Ready for clinics to try",
       "entries": [
+        {
+          "date": "2026-12-24",
+          "title": "Phone calls are easier to set up, and new walkthrough videos",
+          "summary": "Set up calls is on Patients and each patient's page, you choose the number clients see, and Watch how opens a short video beside templates, the clinic hub, encrypted sync and phone calls.",
+          "items": [
+            {"text": "Set up calls, on Patients and on each patient's page, opens the Twilio setup on a computer: what you get, what it needs and the steps. A setting hides it. Calling is still in testing.", "status": "shipped"},
+            {"text": "Choose the number clients see from the numbers in your clinic's Twilio account, or use your clinic's own number: Twilio calls it, and you type the code OpenBark shows.", "status": "shipped"},
+            {"text": "After you change the number, OpenBark says calls still show the old one until you've updated the text in Twilio. Before, it showed the new number straight away.", "status": "shipped"},
+            {"text": "A guide to the name clients see when you call, for your type of number, with links to the right Twilio pages.", "status": "shipped"},
+            {"text": "Watch how, on Templates, Clinic hub, Encrypted sync and Phone calls, opens the right video and its written steps over the screen you're on.", "status": "shipped"},
+            {"text": "New videos: make your own template, host at your clinic with the clinic hub, share visits between computers, and phone calls. Changing and sharing templates is recorded again.", "status": "shipped"},
+            {"text": "The Help videos take about 30 MB in the app instead of 126 MB.", "status": "shipped"}
+          ]
+        },
         {
           "date": "2026-12-14",
           "title": "Faster iPhone start-up, and the speaker model downloads again",
