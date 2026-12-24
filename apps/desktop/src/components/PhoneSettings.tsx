@@ -144,6 +144,7 @@ export function PhoneSettings() {
               </div>
             )}
           </div>
+          <p className="small muted measure">{t("Calling is still in testing. Try it on your own phones before you call clients.")}</p>
           {/* The Change number sheet shows this itself while it's open. */}
           {tw?.pending_caller_id && !changing && (
             <PendingNumber

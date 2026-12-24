@@ -1272,7 +1272,7 @@
   "Phone": "Teléfono",
   "Phone call": "Llamada telefónica",
   "Phone calls": "Llamadas",
-  "Phone calls: OpenBark can call clients through your clinic's own Twilio account. Set it up any time in Settings, Phone calls.": "Llamadas: OpenBark puede llamar a los clientes con la cuenta de Twilio de su clínica. Configúrelo cuando quiera en Configuración, Llamadas.",
+  "Phone calls, still in testing: OpenBark can call clients through your clinic's own Twilio account. Set it up any time in Settings, Phone calls.": "Llamadas, aún en pruebas: OpenBark puede llamar a los clientes con la cuenta de Twilio de su clínica. Configúrelo cuando quiera en Configuración, Llamadas.",
   "Phone on speaker": "Teléfono en altavoz",
   "Phone settings saved": "Configuración del teléfono guardada",
   "Phone, through your clinic's Twilio account": "Teléfono, con la cuenta de Twilio de su clínica",

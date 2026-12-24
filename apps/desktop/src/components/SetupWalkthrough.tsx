@@ -552,7 +552,7 @@ export function SetupWalkthrough({ mode }: { mode: SetupMode }) {
               <li>
                 <Phone size={20} aria-hidden />
                 <span>
-                  {t("Phone calls: OpenBark can call clients through your clinic's own Twilio account. Set it up any time in Settings, Phone calls.")}
+                  {t("Phone calls, still in testing: OpenBark can call clients through your clinic's own Twilio account. Set it up any time in Settings, Phone calls.")}
                 </span>
               </li>
             )}
