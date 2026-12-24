@@ -323,6 +323,41 @@ const TWILIO = {
 };
 
 /**
+ * The demo server again, on a port of its own, for the phone topic: the phone
+ * page refuses to be shown in a frame, and here alone it has to be. Everything
+ * else passes through as it is, the call's WebSocket too. Returns its address.
+ */
+async function framedServer() {
+  const { createServer, request } = await import("node:http");
+  const { connect } = await import("node:net");
+  const to = new URL(base);
+  // The server answers this computer's own address only: speak to it as such.
+  const own = (headers) => ({ ...headers, host: to.host, ...(headers.origin ? { origin: to.origin } : {}) });
+  const server = createServer((req, res) => {
+    const up = request({ host: "127.0.0.1", port: to.port, path: req.url, method: req.method, headers: own(req.headers) }, (from) => {
+      const headers = { ...from.headers };
+      if (req.url.startsWith("/phone.html")) delete headers["content-security-policy"];
+      res.writeHead(from.statusCode, headers);
+      from.pipe(res);
+    });
+    up.on("error", () => res.destroy());
+    req.pipe(up);
+  });
+  server.on("upgrade", (req, socket, head) => {
+    const up = connect(Number(to.port), "127.0.0.1", () => {
+      const lines = Object.entries(own(req.headers)).map(([k, v]) => `${k}: ${v}`);
+      up.write(`${req.method} ${req.url} HTTP/1.1\r\n${lines.join("\r\n")}\r\n\r\n`);
+      up.write(head);
+      up.pipe(socket).pipe(up);
+    });
+    for (const s of [up, socket]) s.on("error", () => (up.destroy(), socket.destroy()));
+  });
+  await new Promise((ok) => server.listen(Number(to.port) + 5, "127.0.0.1", ok));
+  server.unref();
+  return `http://localhost:${Number(to.port) + 5}`;
+}
+
+/**
  * In the page, for the phone topic: the phone's pop-up opens as a window
  * drawn over the app (a recording shows one page), and Twilio's Voice SDK is
  * replaced by a fake that answers and plays the two sides of a made-up call
@@ -1054,7 +1089,7 @@ const TOPICS = {
   async phone(page) {
     const { caption, clear, captionAt, center, point, click, type } = helpers(page);
     const section = page.locator("section.phone-settings");
-    await page.goto(`${base}/#/settings/phone`);
+    await page.goto(`${await framedServer()}/#/settings/phone`);
     const connect = section.getByRole("button", { name: "Connect Twilio" });
     await connect.waitFor();
     await caption("Calling is still in testing. Try it on your own phones before you call clients.", 3600);
@@ -1223,8 +1258,6 @@ for (const id of wanted) {
     recordVideo: { dir: tmpDir, size },
     permissions: ["microphone", "clipboard-read", "clipboard-write"],
     acceptDownloads: true,
-    // The phone page is shown in a frame here, which it refuses everywhere else.
-    bypassCSP: id === "phone",
   });
   const member = SETUP[id] ? await SETUP[id](ctx) : null;
   // The demo server takes its throwaway key from OPENBARK_DATA_KEY, because
