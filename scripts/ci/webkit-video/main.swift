@@ -5,7 +5,8 @@
 //
 // Built and run by scripts/ci/webkit-video/run.sh for macOS and the iOS
 // simulator. The folder of videos is HELP_DIR (macOS) or "help" in the app
-// bundle (iOS). Writes result.json and a frame from each video.
+// bundle (iOS). Writes result.json after each video ("done" at the end), and
+// a frame from each where the web view lets a page read one.
 import Foundation
 import WebKit
 #if os(macOS)
@@ -43,6 +44,8 @@ function frame(v) {
   return { colours: seen.size, png: c.toDataURL("image/png") };
 }
 (async () => {
+  const can = document.createElement("video").canPlayType('video/webm; codecs="vp9"');
+  say({ note: "canPlayType webm vp9: " + JSON.stringify(can) + ", " + navigator.userAgent });
   for (const name of names) {
     const r = { name, ok: false };
     const v = document.createElement("video");
@@ -57,26 +60,32 @@ function frame(v) {
       const t0 = Date.now();
       while (v.currentTime < 1 && Date.now() - t0 < 20000) await wait(100);
       r.played = v.currentTime;
+      if (r.played < 1) throw new Error("it didn't play");
       const seeked = until(v, "seeked", 20000);
       v.currentTime = v.duration / 2;
       await seeked;
       await wait(400);
       r.at = v.currentTime;
       v.pause();
-      const f = frame(v);
-      r.colours = f.colours;
-      r.ok = r.played >= 1 && Math.abs(r.at - v.duration / 2) < 3 && r.width === 1200 && f.colours > 5;
-      say({ frame: name, png: f.png });
+      // Pictures decoded so far, and one of them if a page may read it here.
+      r.decoded = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality().totalVideoFrames : 0;
+      try {
+        const f = frame(v);
+        r.colours = f.colours;
+        say({ frame: name, png: f.png });
+      } catch (e) { r.colours = String(e.name); }
+      r.ok = r.played >= 1 && Math.abs(r.at - v.duration / 2) < 3 && r.width === 1200 && r.decoded > 10 && !(r.colours <= 5);
     } catch (e) { r.error = String(e); }
     say({ result: JSON.stringify(r) });
   }
-  say({ end: navigator.userAgent });
+  say({ end: true });
 })();
 </script></body>
 """
 
 final class Harness: NSObject, WKURLSchemeHandler, WKScriptMessageHandler {
     var results: [String] = []
+    var note = ""
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let path = task.request.url!.path
         let data: Data
@@ -96,16 +105,18 @@ final class Harness: NSObject, WKURLSchemeHandler, WKScriptMessageHandler {
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
         let m = message.body as! [String: Any]
-        if let r = m["result"] as? String { results.append(r); print(r); fflush(stdout) }
+        if let n = m["note"] as? String { note = n; print(n); fflush(stdout); save(done: false) }
+        if let r = m["result"] as? String { results.append(r); print(r); fflush(stdout); save(done: false) }
         if let name = m["frame"] as? String, let url = m["png"] as? String, let comma = url.firstIndex(of: ","),
            let png = Data(base64Encoded: String(url[url.index(after: comma)...])) {
             try? png.write(to: outFolder.appendingPathComponent(name.replacingOccurrences(of: ".webm", with: ".png")))
         }
-        if let agent = m["end"] as? String {
-            let text = "{\"agent\": \"\(agent)\", \"results\": [\n\(results.joined(separator: ",\n"))\n]}\n"
-            try! text.write(to: outFolder.appendingPathComponent("result.json"), atomically: true, encoding: .utf8)
-            exit(0)
-        }
+        if m["end"] != nil { save(done: true); exit(0) }
+    }
+    func save(done: Bool) {
+        let said = String(data: try! JSONEncoder().encode([note]), encoding: .utf8)!
+        let text = "{\"done\": \(done), \"note\": \(said), \"results\": [\n\(results.joined(separator: ",\n"))\n]}\n"
+        try! text.write(to: outFolder.appendingPathComponent("result.json"), atomically: true, encoding: .utf8)
     }
     func view() -> WKWebView {
         let config = WKWebViewConfiguration()

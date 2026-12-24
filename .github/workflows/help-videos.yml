@@ -35,7 +35,7 @@ on:
         type: string
         default: ""
       from_ref:
-        description: "reencode: the commit with the files to make smaller (always the first recordings, never files already made smaller)"
+        description: "reencode: the commit with the files to make smaller (always the first recordings, never files already made smaller). check: play two of that commit's files in WebKit too, to compare"
         type: string
         default: ""
       topics:
@@ -398,9 +398,19 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Play every video in WKWebView
+        env:
+          FROM_REF: ${{ inputs.from_ref }}
         run: |
           code=0
-          bash scripts/ci/webkit-video/run.sh apps/desktop/public/help target/webkit-video || code=$?
+          mkdir -p target/webkit-files target/webkit-before
+          cp apps/desktop/public/help/*.webm target/webkit-files/
+          if [ -n "$FROM_REF" ]; then
+            git fetch -q --depth 1 origin "$FROM_REF"
+            git archive FETCH_HEAD apps/desktop/public/help/patients.webm apps/desktop/public/help/team.webm |
+              tar -x -C target/webkit-before --strip-components=4
+            for f in target/webkit-before/*.webm; do cp "$f" "target/webkit-files/0-before-$(basename "$f")"; done
+          fi
+          bash scripts/ci/webkit-video/run.sh target/webkit-files target/webkit-video || code=$?
           cat target/webkit-video/*.md >> "$GITHUB_STEP_SUMMARY" || true
           exit "$code"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
