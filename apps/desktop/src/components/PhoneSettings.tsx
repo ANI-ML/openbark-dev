@@ -5,6 +5,7 @@ import { useApp } from "../context";
 import * as engine from "../engine";
 import { useT } from "../i18n";
 import { formatPhone, toE164 } from "../phone/format";
+import { phoneState } from "./CallButton";
 import { CallerNameGuide } from "./CallerNameGuide";
 import { BinText, PendingNumber } from "./PhoneBin";
 import { PhoneNumberPicker, type ChosenNumber } from "./PhoneNumberPicker";
@@ -61,6 +62,9 @@ export function PhoneSettings() {
     setError(null);
     try {
       setChecks(await engine.phoneCheck());
+      // The check may have learned where the number comes from. Only the view:
+      // an announcement being edited stays as it is.
+      await engine.phone().then(setView, () => {});
     } catch (e) {
       setError(t(e instanceof Error ? e.message : String(e)));
     } finally {
@@ -263,7 +267,7 @@ export function PhoneSettings() {
           )}
         </>
       )}
-      {view && !view.ready && (
+      {view && phoneState(view) !== "ready" && (
         <div className="phone-part">
           <label className="check">
             <input

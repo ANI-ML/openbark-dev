@@ -153,7 +153,7 @@ In web mode (`openbark serve`, then a browser on this computer), the phone windo
 
 ## Other computers
 
-Make one Standard key per computer (Part 1, step 5) and connect each computer with its own key and name. They can share the same Bin, and then they all show the number in it.
+Make one Standard key per computer (Part 1, step 5) and connect each computer with its own key and name. They can share the same Bin, and then they all show the number in it: on each computer, choose the number that is already in the Bin, because OpenBark can't read it to check.
 
 ## Email (later)
 

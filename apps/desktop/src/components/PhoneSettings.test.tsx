@@ -248,6 +248,19 @@ describe("Settings > Phone calls", () => {
     await waitFor(() => expect(c.toast).toHaveBeenCalledWith(expect.stringContaining("Also delete this key")));
   });
 
+  it("shows where the number comes from once Check setup has found out, and keeps an announcement being edited", async () => {
+    mocked.phone.mockResolvedValue({ ...ON, twilio: { ...ON.twilio!, caller_id_kind: null } });
+    mocked.phoneCheck.mockResolvedValue([]);
+    show(<PhoneSettings />);
+    expect(await screen.findByText(/OpenBark isn't sure where this number comes from/)).toBeTruthy();
+    type("Announcement", "We record calls. Is that all right?");
+    mocked.phone.mockResolvedValue(ON);
+    fireEvent.click(button("Check setup"));
+    await waitFor(() => expect(screen.queryByText(/OpenBark isn't sure/)).toBeNull());
+    expect(screen.getByText("Your verified number")).toBeTruthy();
+    expect((screen.getByLabelText(/^Announcement/) as HTMLTextAreaElement).value).toBe("We record calls. Is that all right?");
+  });
+
   it("can't be changed by someone who isn't a veterinarian", async () => {
     mocked.phone.mockResolvedValue(ON);
     show(<PhoneSettings />, ctx(false));
