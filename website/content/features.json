@@ -1702,9 +1702,9 @@
       "items": [
         {
           "name": "In-app help videos",
-          "benefit": "Ten short videos of the real app show each main task, and they work offline.",
-          "detail": "Getting started, Patients and visits, Recording a consult, Reviewing and signing, Make your own template, Change and share templates, Client documents and PDFs, Team and security, Host at your clinic, Share visits between computers, each in a light and a dark version, with written steps in the app's language. The list says what each covers and how long it is. Watch how opens the right one from Templates, Encrypted sync and Clinic hub. Six were recorded in October 2026, before the app's new layout, so some of their screens look different.",
-          "evidence": "apps/desktop/public/help/*.webm (10 topics, light and dark; 26,728,405 bytes in all); apps/desktop/src/help/topics.ts; apps/desktop/src/help/videos.json; apps/desktop/src/components/WatchHow.tsx",
+          "benefit": "Eleven short videos of the real app show each main task, and they work offline.",
+          "detail": "Getting started, Patients and visits, Recording a consult, Reviewing and signing, Make your own template, Change and share templates, Client documents and PDFs, Team and security, Host at your clinic, Share visits between computers, and Phone calls, each in a light and a dark version, with written steps in the app's language. The list says what each covers and how long it is. Watch how opens the right one from Templates, Encrypted sync, Clinic hub and Phone calls. Six were recorded in October 2026, before the app's new layout, so some of their screens look different.",
+          "evidence": "apps/desktop/public/help/*.webm (11 topics, light and dark; 29,594,661 bytes in all); apps/desktop/src/help/topics.ts; apps/desktop/src/help/videos.json; apps/desktop/src/components/WatchHow.tsx",
           "status": "shipped"
         },
         {

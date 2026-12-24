@@ -312,7 +312,7 @@ const SETUP = {
 // are drawn again: this
 // script then ends with code 3 (scripts/ci/help-videos.sh).
 const HARSH =
-  /\b(abuse|arrest|attack|blood|bomb|bullet|crime|cruel|danger|dead|death|devil|die|evil|fatal|ghost|gun|hurt|kill|knife|pain|pistol|poison|poverty|prison|punch|rifle|sad|shoot|sick|slave|suffer|swear|trap|ugly|victim|war|weapon|wreck)\b/i;
+  /\b(abuse|arrest|attack|blood|bomb|bullet|crime|cruel|danger|dead|death|demise|devil|die|evil|fatal|ghost|grief|gun|hurt|kill|knife|pain|pistol|poison|poverty|prison|punch|rifle|sad|shoot|sick|slave|suffer|swear|trap|ugly|victim|war|weapon|wreck)\b/i;
 const OTHER_WORDS = "random words with one to leave out of a video";
 
 /** Topics that need the second server, and the ones that need their own fresh demo. */
