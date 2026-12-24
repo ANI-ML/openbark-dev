@@ -6,7 +6,11 @@ Encrypted sync carries transcripts, notes and patient details between your iPhon
 
 Encrypted sync is **off** until you turn it on. OpenBark works exactly the same without it.
 
-In the app: **Help → Set up encrypted sync** has a short video of the steps below.
+In the app, two short videos show the steps below: **Help → Host at your clinic: set up the clinic hub** and **Help → Share visits between computers**, or **Watch how** in Settings, Clinic hub and Encrypted sync.
+
+Sync is per person: it connects one person's own computers and iPhone. A colleague joins with their own join code as **This is my first device**, and has their own account and Recovery Kit.
+
+Every computer needs OpenBark installed. OpenBark in a web browser opens only on the computer it runs on, never from another one; computers share visits through the hub.
 
 ## What syncs, and what never does
 

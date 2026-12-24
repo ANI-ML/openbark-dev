@@ -10,6 +10,7 @@ import { CallerNameGuide } from "./CallerNameGuide";
 import { BinText, PendingNumber } from "./PhoneBin";
 import { PhoneNumberPicker, type ChosenNumber } from "./PhoneNumberPicker";
 import { TwilioLink } from "./TwilioLink";
+import { WatchHow } from "./WatchHow";
 
 const DEFAULT_ANNOUNCEMENT =
   "This call is recorded for your pet's medical record. The recording stays at the clinic. Is that all right with you?";
@@ -94,6 +95,9 @@ export function PhoneSettings() {
           "Call clients from OpenBark through your own Twilio account. You pay Twilio directly. ANI.ML Health never sees your keys or calls.",
         )}
       </p>
+      <div className="watch-row">
+        <WatchHow topic="phone" />
+      </div>
       {error && (
         <p className="ob-notice" data-tone="danger" role="alert">
           {error}

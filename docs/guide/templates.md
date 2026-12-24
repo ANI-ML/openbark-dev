@@ -1,6 +1,6 @@
 # Templates
 
-Video: **Help → Templates** in the app. The full reference is [docs/templates.md](../templates.md).
+Videos: **Help → Make your own template** and **Help → Change and share templates** in the app, or **Watch how** on the Templates screen. The full reference is [docs/templates.md](../templates.md).
 
 A template is the headings of a note, and what goes under each one. OpenBark ships with these templates:
 
@@ -38,6 +38,8 @@ An instruction that looks like a filled-in exam ("Eyes: Normal, no discharge", "
 ## Share with the hospital
 
 **Share with the hospital** makes your version the hospital's template, so everyone without their own version drafts with it, or adds it as a new template. An admin approves with their PIN in the same dialog. People with their own version keep it and are told the hospital's changed.
+
+The hospital's templates are for everyone who uses OpenBark on this computer. [Encrypted sync](sync.md) doesn't carry templates to other computers.
 
 ## When OpenBark updates a template
 

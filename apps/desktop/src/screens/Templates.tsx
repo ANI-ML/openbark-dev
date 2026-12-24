@@ -39,6 +39,7 @@ import { AlwaysAppliedPanel } from "../components/AlwaysAppliedPanel";
 import { ApproveDialog } from "../components/ApproveDialog";
 import { CompareSheet } from "../components/CompareSheet";
 import { ShareDialog } from "../components/ShareDialog";
+import { WatchHow } from "../components/WatchHow";
 import { SHOW_FOR, speciesPlural, speciesValue } from "../species";
 import type { TemplateCondition } from "../engine";
 import { PHONE, useMediaQuery } from "../useMediaQuery";
@@ -492,6 +493,9 @@ export function Templates({ initialOpen, initialHeading }: { initialOpen?: strin
             : t("A template is the headings of a note and what goes under each. Change any template: your changes are saved as your version, and everyone else keeps the original.")}{" "}
         {t("The model fills every heading from the recording and links each line to where it was said; anything not discussed is shown as not discussed.")}
       </p>
+      <div className="watch-row">
+        <WatchHow topic="make-template" />
+      </div>
       {phone && mayCreate && <div className="head-actions">{secondary("compact")}</div>}
       {setupNotice && (
         <div className="ob-notice setup-notice" role="status">
@@ -1002,6 +1006,9 @@ function Builder({ id, from, heading, mayCreate, onClose, onOpen, onSaved }: Bui
         </div>
       </header>
 
+      <div className="watch-row">
+        <WatchHow topic={isNew ? "make-template" : "templates"} />
+      </div>
       {notice && <p className="ob-notice builder-notice">{notice}</p>}
       {changed && view && (
         <div className="ob-notice original-notice" role="status">

@@ -27,7 +27,8 @@ INDIRECT = [
     "Visits", "Help", "Today", "This week", "Earlier",
     "You and your team", "Recording and consent", "Language and appearance", "Phone calls", "PDFs and copying",
     "Encrypted sync", "Privacy and storage", "Deleted visits", "About",
-    # Help IPHONE_STEP (the iPhone profile's wording of two steps)
+    # help/topics.ts IPHONE_STEP (the iPhone profile's wording of some steps)
+    "The hospital's templates are for everyone who uses OpenBark on this iPhone. Encrypted sync doesn't carry templates to other devices.",
     "If the models aren't on this iPhone yet, choose Download everything on the Record screen. It's a one-time download; after that OpenBark works offline.",
     "Recordings, transcripts and notes are encrypted on this iPhone. Show the recovery key once and keep it somewhere safe.",
     # @openbark/ui ThemeToggle (translated through its `translate` prop)
@@ -171,14 +172,14 @@ def model_guide() -> set[str]:
 
 
 def help_topics() -> set[str]:
-    """Titles, summaries and steps of the Help screen (rendered with t())."""
-    path = os.path.join(ROOT, "screens", "Help.tsx")
+    """Titles, notices, summaries and steps of the Help walkthroughs (rendered with t())."""
+    path = os.path.join(ROOT, "help", "topics.ts")
     with io.open(path, encoding="utf-8") as f:
         src = f.read()
-    block = src[src.index("export const HELP_TOPICS"):src.index("] as const;")]
+    block = src[src.index("export const HELP_TOPICS"):src.index("] as const satisfies")]
     out = set()
     for line in block.splitlines():
-        if line.strip().startswith("id:"):
+        if line.strip().startswith(("id:", "next:")):
             continue
         for m in STRING.finditer(line):
             out.add(json.loads(f'"{m.group(1)}"'))

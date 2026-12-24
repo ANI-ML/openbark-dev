@@ -5,6 +5,7 @@ import { useApp } from "../context";
 import * as engine from "../engine";
 import { useT } from "../i18n";
 import { isIos } from "../visits";
+import { WatchHow } from "./WatchHow";
 
 /** The accepted public wording (ADR-0017 owner decisions). */
 export const SYNC_PROMISE =
@@ -103,6 +104,9 @@ export function SyncSection() {
           "Sync carries transcripts, notes and patient details between your devices. Recordings never leave the device that recorded them.",
         )}
       </p>
+      <div className="watch-row">
+        <WatchHow topic="sync" />
+      </div>
       {error && (
         <p className="ob-notice" data-tone="danger" role="alert">
           {error}
