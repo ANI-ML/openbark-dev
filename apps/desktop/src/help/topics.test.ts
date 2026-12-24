@@ -23,9 +23,11 @@ describe("Help's videos", () => {
 
   it("are short, and small in every installer and the iPhone app", () => {
     for (const [id, v] of info) expect(v.seconds, id).toBeLessThan(180);
-    // 126 MB for eight topics before they were made smaller; what they weigh now has room to grow.
+    // About 30 MB for all of them together: a recording that wasn't made smaller
+    // (e2e/help-encode.mjs) weighs five times what these do.
+    for (const [id, v] of info) expect(Math.max(v.light, v.dark), id).toBeLessThan(5_000_000);
     const total = info.reduce((sum, [, v]) => sum + v.light + v.dark, 0);
-    expect(total).toBeLessThanOrEqual(126_026_510);
+    expect(total).toBeLessThan(40_000_000);
   });
 
   it("have their words in every language", () => {

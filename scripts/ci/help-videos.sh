@@ -95,8 +95,8 @@ case "${1:?seed, record or check}" in
           stop "$label" demo
           ;;
         hub)
-          # The Recovery Kit's words are random. A kit with a word nobody wants
-          # in a clinic's video (exit code 3) is recorded again, from the start.
+          # The words on these screens are random. When one of them has no place in
+          # a clinic's video (exit code 3), both videos are recorded again.
           for attempt in 1 2 3 4; do
             mkdir -p "$demo/hub"
             cp -r "${SEED_DIR:?}/visits" "$SEED_DIR/key" "$demo/hub/"
@@ -110,7 +110,7 @@ case "${1:?seed, record or check}" in
             fi
             stop "$label" hub computer
             [ "$code" = 3 ] || break
-            echo "attempt $attempt: another Recovery Kit"
+            echo "attempt $attempt: other words"
           done
           [ "$code" = 0 ] || failed=1
           ;;

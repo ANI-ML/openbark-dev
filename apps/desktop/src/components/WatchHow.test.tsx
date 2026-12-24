@@ -88,9 +88,7 @@ describe("Watch how", () => {
   it("goes on to the related walkthrough in the same sheet", () => {
     show("sync");
     fireEvent.click(screen.getByRole("button", { name: /^Watch how/ }));
-    const next = screen.queryByRole("button", { name: /^Next: Host at your clinic/ });
-    // The hub's recording lands with its own files; until then there's nothing to go on to.
-    if (!next) return;
+    const next = screen.getByRole("button", { name: "Next: Host at your clinic: set up the clinic hub" });
     fireEvent.click(next);
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Host at your clinic: set up the clinic hub");
   });
