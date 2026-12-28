@@ -36,7 +36,7 @@ dirs.workspace = true
 tracing.workspace = true
 # Encryption at rest (ADR-0008): XChaCha20-Poly1305, random nonces.
 chacha20poly1305 = "=0.11.0"
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 base64 = "=0.23.1"
 # Team PINs (ADR-0017 section 3): Argon2id, PHC strings. Checked live 2026-10-19.
 argon2 = "=0.6.0"
@@ -51,8 +51,8 @@ keyring = "=4.2.0"
 # keyring-core and Apple's store are used directly. The versions keyring
 # 4.2.0 already resolves to in Cargo.lock.
 [target.'cfg(target_os = "ios")'.dependencies]
-keyring-core = "=1.0.1"
-apple-native-keyring-store = { version = "=1.0.2", default-features = false, features = ["protected"] }
+keyring-core = "=1.1.0"
+apple-native-keyring-store = { version = "=1.0.3", default-features = false, features = ["protected"] }
 
 [dev-dependencies]
 tempfile.workspace = true
