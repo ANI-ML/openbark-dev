@@ -1,15 +1,15 @@
 # OpenBark downloads (internal)
 
-Updated 2026-12-28. Installer downloads from [ANI-ML/openbark-releases](https://github.com/ANI-ML/openbark-releases/releases), which is where every download button on www.openbark.io points.
+Updated 2026-12-29. Installer downloads from [ANI-ML/openbark-releases](https://github.com/ANI-ML/openbark-releases/releases), which is where every download button on www.openbark.io points.
 
 ## By platform
 
 | Platform | All time | Share | Last 7 days | Last 30 days |
 |---|---:|---:|---:|---:|
-| Windows | 121 | 35% | 7 | 24 |
-| macOS | 128 | 37% | 11 | 24 |
-| Linux | 93 | 27% | 12 | 21 |
-| **Total** | **342** | | **30** | **69** |
+| Windows | 121 | 35% | 2 | 24 |
+| macOS | 128 | 37% | 5 | 23 |
+| Linux | 93 | 27% | 6 | 21 |
+| **Total** | **342** | | **13** | **68** |
 
 ## By version
 
@@ -40,6 +40,7 @@ Updated 2026-12-28. Installer downloads from [ANI-ML/openbark-releases](https://
 
 | Date | Windows | macOS | Linux | Total |
 |---|---:|---:|---:|---:|
+| 2026-12-29 | 0 | 0 | 0 | 0 |
 | 2026-12-28 | 0 | 0 | 0 | 0 |
 | 2026-12-27 | 0 | 2 | 0 | 2 |
 | 2026-12-26 | 0 | 0 | 0 | 0 |
@@ -69,7 +70,6 @@ Updated 2026-12-28. Installer downloads from [ANI-ML/openbark-releases](https://
 | 2026-12-02 | 2 | 0 | 0 | 2 |
 | 2026-12-01 | 2 | 0 | 0 | 2 |
 | 2026-11-30 | 0 | 0 | 0 | 0 |
-| 2026-11-29 | 0 | 1 | 0 | 1 |
 
 ## How to read this
 
